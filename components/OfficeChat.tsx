@@ -165,15 +165,6 @@ function IconMenu() {
   )
 }
 
-function IconMic() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <rect x="9.2" y="3" width="5.6" height="10" rx="2.8" />
-      <path d="M6 11a6 6 0 0 0 12 0M12 17v4M9 21h6" />
-    </svg>
-  )
-}
-
 function IconSend() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
@@ -390,9 +381,6 @@ export function OfficeChat({
         </button>
 
         <div className="oc__bar-right">
-          <button type="button" className="oc__tool" aria-label="Voice notes are not ready yet" title="Voice notes are not ready yet">
-            <IconMic />
-          </button>
           <button
             type="button"
             className="oc__tool oc__tool--tiny"
@@ -690,7 +678,8 @@ export function OfficeChat({
                 {hello}, {company}
               </h1>
               <p className="oc__quiet">
-                Ask {name} what to make. She plans it and the team makes it.
+                Ask {name} what to make. She plans it and the team writes drafts you can edit and
+                export. Polema does not connect to other apps or post for you yet.
               </p>
 
               {composer}

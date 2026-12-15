@@ -75,6 +75,7 @@ function briefing(office: NanobotOffice): string {
       '- Do not spend before the measurement exists. If the first step is an audit, the budget line waits for its result.',
       '- End with "Next 7 days": at most three concrete actions. Ask one question only if a missing fact changes the answer.',
       '- Keep a chat reply under about 350 words. Use markdown with a blank line between blocks and "-" for bullets. No filler, no throat-clearing, no tool or session narration.',
+      '- Polema does not connect to outside apps. You cannot post, send, publish or pull live analytics. Drafts wait in the office for the owner to copy or download. Never say anything was posted, sent or connected, and never invent live results.',
     ].join('\n'),
   ]
   if (office.work?.length) {

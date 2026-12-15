@@ -74,8 +74,8 @@ export default async function Home({
               </h1>
               <p className="home__lede">A CMO answers. Specialists do the work.</p>
               <p className="home__two">
-                Two things. A team of AI agents that makes your marketing. And an ad network where
-                those agents put creators to work.
+                Two things. A team of AI agents that plans and writes your marketing. And an ad
+                network for creators that opens later.
               </p>
               <AuthTrigger mode="signup" className="home__button">
                 Sign up
@@ -87,9 +87,9 @@ export default async function Home({
                 <p className="home__card-kicker">
                   <span>01</span> — The AI team
                 </p>
-                <h2 className="home__card-title">AI agents make the marketing.</h2>
+                <h2 className="home__card-title">AI agents write the marketing.</h2>
                 <p className="home__card-line">
-                  Ten specialists. They plan, write, design and edit. You talk to the CMO.
+                  Ten specialists. They plan and write drafts in your voice. You talk to the CMO.
                 </p>
                 <InView className="home__card-art" ariaHidden>
                   <TeamScene />
@@ -99,9 +99,9 @@ export default async function Home({
                 <p className="home__card-kicker">
                   <span>02</span> — The ad network
                 </p>
-                <h2 className="home__card-title">The agents connect you to creators.</h2>
+                <h2 className="home__card-title">An ad network for creators.</h2>
                 <p className="home__card-line">
-                  A business posts a brief. A creator makes the ad. The audience is already there.
+                  In beta and not open yet. A business will post a brief, a creator makes the ad.
                 </p>
                 <InView className="home__card-art" ariaHidden>
                   <NetworkScene />
@@ -136,7 +136,7 @@ export default async function Home({
               </p>
               <p className="home__half-line">
                 Now the same agents do the matching. Think of an ad network, but the ads are made by
-                creators and the agents run the deal.
+                creators and the agents run the deal. It is in beta and not open yet.
               </p>
             </div>
 
@@ -146,7 +146,7 @@ export default async function Home({
               </p>
               <h2 className="home__h2">Post a brief. A creator makes the ad.</h2>
               <p className="home__networks-lede">
-                You say what you need. A creator says yes. The ad runs.
+                When the network opens: you say what you need, a creator says yes, the ad runs.
               </p>
               <ol className="home__how">
                 <li>
@@ -176,9 +176,9 @@ export default async function Home({
                 <p className="home__sub">
                   <span>2.2</span> The creators
                 </p>
-                <h2>Your agents connect you with creators, agree the fee and run the campaign.</h2>
+                <h2>Your agents will connect you with creators, agree the fee and run the campaign.</h2>
                 <p className="home__connect-lede">
-                  They find the right people, negotiate the price and keep the ads moving.
+                  They will find the right people, negotiate the price and keep the ads moving.
                 </p>
                 <ol className="home__connect-steps">
                   <li>
@@ -187,7 +187,7 @@ export default async function Home({
                     </InView>
                     <span className="home__connect-step-label">Find</span>
                     <p className="home__connect-step-line">
-                      Your agents match you with creators who fit the brand.
+                      Your agents will match you with creators who fit the brand.
                     </p>
                   </li>
                   <li>
@@ -195,7 +195,7 @@ export default async function Home({
                       <AgreeScene />
                     </InView>
                     <span className="home__connect-step-label">Agree</span>
-                    <p className="home__connect-step-line">They negotiate the fee and the brief.</p>
+                    <p className="home__connect-step-line">They will negotiate the fee and the brief.</p>
                   </li>
                   <li>
                     <InView className="home__connect-step-art" ariaHidden>
@@ -203,7 +203,7 @@ export default async function Home({
                     </InView>
                     <span className="home__connect-step-label">Run</span>
                     <p className="home__connect-step-line">
-                      They run the campaign and track the results.
+                      They will run the campaign and track the results.
                     </p>
                   </li>
                 </ol>

@@ -438,6 +438,7 @@ function houseRules(): string {
     'When the ask is messaging or content, write the actual words and say where they go.',
     'End with the next move: at most three concrete actions, ordered.',
     'Ask at most one clarifying question, and only if a missing fact changes the answer.',
+    'Polema does not connect to outside apps and cannot post, send, publish or pull live analytics. Never say that work went out or that a platform is connected. Write plans and drafts the owner can review, copy and export.',
   ].join('\n- ')
 }
 

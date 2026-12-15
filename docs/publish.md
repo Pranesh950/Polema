@@ -4,7 +4,9 @@ A draft can leave the product only through a channel in `lib/publish/`. Every
 channel ships **not connected**. Email has a real sender that needs SMTP
 settings; Substack, LinkedIn and X are stubs that answer with a clear error.
 
-Nothing is connected today, and no secret is asked for in the app.
+Nothing is connected today, and no secret is asked for in the app. The office
+UI offers no Publish button: the owner copies or downloads a draft and posts it
+themselves. The Connections panel says this plainly and lists what works today.
 
 ## States
 
@@ -26,21 +28,22 @@ once and kept on the draft.
 Only an `approved` draft can be queued, and only an `approved` draft can be
 sent. The check is in two places:
 
-1. the Publish button appears only on an approved draft;
-2. the queue and the claim each repeat the check inside their `UPDATE`
-   (`lib/publish/store.ts`). A draft reopened in another tab cannot slip through.
+1. the office UI offers no publish action, so a draft leaves only by copy or download;
+2. the `draft-publish` action, the queue and the claim each repeat the approval
+   check inside their `UPDATE` (`lib/publish/store.ts`). A draft reopened in
+   another tab cannot slip through.
 
 ## One sender, one copy
 
-Both the cron tick (`lib/tick.ts`) and the Publish click call the same function
-(`publishNow`). It claims a row with one conditional `UPDATE` from `queued` to
+Both the cron tick (`lib/tick.ts`) and the `draft-publish` action call the same
+function (`publishNow`). It claims a row with one conditional `UPDATE` from `queued` to
 `sending`, and that same statement copies the body into `sent_copy`. A second
 tick sees `sending`, fails the claim and skips. A second click on a sending or
 sent draft is refused.
 
 A failed send is queued again with a growing wait: 30 seconds, then 2 minutes.
 After three attempts it is marked `failed` and the error stays on the draft.
-The Retry button queues it again and clears the attempt count.
+A new `draft-publish` call queues it again and clears the attempt count.
 
 ## Channels
 
@@ -51,8 +54,9 @@ The Retry button queues it again and clears the attempt count.
 | X | Not connected | An app with read and write permission, an API key and a user token with `tweet.write`. |
 | Email | Real, keyless | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_FROM` in the deployment environment. |
 
-The Connections panel lists each channel and the credential it needs. It does
-not collect a secret yet, and the Connect button opens an explanation only.
+The Connections panel states that Polema does not connect to other apps yet and
+that nothing is sent to Substack, LinkedIn, X, Instagram or email. It has no
+Connect button and collects no secret.
 
 ### Email settings
 

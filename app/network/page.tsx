@@ -46,7 +46,7 @@ export default function NetworkPage() {
 
           <p className="net__flag">
             <span className="net__beta">Beta</span>
-            <span className="net__soon">Coming soon</span>
+            <span className="net__soon">Waitlist open</span>
           </p>
 
           <h1 className="net__title">Paid work for creators, made by our agents.</h1>
@@ -56,7 +56,7 @@ export default function NetworkPage() {
           </p>
 
           <p className="net__body">
-            A business sponsors a slot. Our agents write the ad and place it. The creator gets paid.
+            A business sponsors a slot. Our agents will write the ad and place it. The creator gets paid.
           </p>
 
           <div className="net__cols">

@@ -13,13 +13,13 @@ export type FlipRow = {
 const COPY: Record<string, { line: string; back: string }> = {
   cmo: { line: 'Runs the team. Answers you.', back: 'A plan you can read.' },
   content: { line: 'Plans the week.', back: 'A calendar with topics.' },
-  seo: { line: 'Finds what people search.', back: 'Pages ranked to a keyword.' },
-  paid: { line: 'Buys the placements.', back: 'Ads live, spend in check.' },
-  email: { line: 'Writes and sends the email.', back: 'A mail that gets opened.' },
-  social: { line: 'Posts and replies.', back: 'Posts out on schedule.' },
-  brand: { line: 'Sets the look.', back: 'One look, everywhere.' },
-  analytics: { line: 'Measures what worked.', back: 'A clear read on results.' },
-  video: { line: 'Cuts the clips.', back: 'Short video, cut and ready.' },
+  seo: { line: 'Finds what people search.', back: 'Page outlines for a keyword.' },
+  paid: { line: 'Plans where the ads go.', back: 'A plan with budget and targets.' },
+  email: { line: 'Writes the email.', back: 'A draft you can send.' },
+  social: { line: 'Writes the posts.', back: 'Post drafts, ready to copy.' },
+  brand: { line: 'Sets the look.', back: 'A brand guide you can use.' },
+  analytics: { line: 'Plans what to measure.', back: 'A measurement plan.' },
+  video: { line: 'Plans the edit.', back: 'An edit plan for your clip.' },
   copy: { line: 'Writes the words.', back: 'Copy you can post.' },
 }
 

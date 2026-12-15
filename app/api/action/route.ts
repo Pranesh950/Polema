@@ -147,8 +147,9 @@ export async function POST(request: Request) {
         insert into messages (agent_id, author, body)
         values (${String(agentRows[0].id)}, 'agent', ${intro('cmo', company)})
       `
-      // The whole team is already on the floor.
+      // The whole team is already on the floor, and the company gets its first brand.
       await ensureRoster(sql, userId)
+      await brandListStore(sql).create(userId, { name: company }, new Date())
 
       await createSession(userId)
       return ok({ agentId: String(agentRows[0].id) })
@@ -207,6 +208,44 @@ export async function POST(request: Request) {
         returning website, sells, audience, pain, stage, goal, channels, budget, traction, voice, competitors, complete, updated_at
       `
       const saved = profileFromRow(rows[0])
+
+      // A new account needs a brand so the CMO can write drafts for it. The
+      // first brief is filled from the onboarding answers, once, while blank.
+      if (saved) {
+        const brands = brandListStore(sql)
+        const active = await brands.list(me.id)
+        if (!active.length) {
+          const made = await brands.create(
+            me.id,
+            { name: me.company, does: saved.sells, audience: saved.audience, voice: saved.voice },
+            new Date(),
+          )
+          await brands.select(me.id, made.id)
+        } else if (saved.sells || saved.audience || saved.voice) {
+          const brand = await currentBrand(sql, me.id)
+          const blank =
+            brand && !brand.does.trim() && !brand.audience.trim() && !brand.voice.trim() && !brand.offer.trim()
+          if (brand && blank) {
+            await brandStore(sql).save(
+              me.id,
+              brand.id,
+              {
+                name: brand.name.trim() && brand.name !== 'Untitled brand' ? brand.name : me.company,
+                does: saved.sells,
+                audience: saved.audience,
+                voice: saved.voice,
+                offer: brand.offer,
+                proof: brand.proof,
+                banned: brand.banned,
+                sample: brand.sample,
+                channelNotes: brand.channelNotes,
+              },
+              new Date(),
+            )
+          }
+        }
+      }
+
       return ok({ profile: saved })
     }
 

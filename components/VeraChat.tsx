@@ -1,15 +1,58 @@
+'use client'
+
+import { useEffect, useState } from 'react'
 import { AuthTrigger } from '@/components/AuthPanel'
 import { ChatActions } from '@/components/ChatActions'
-import { Rich } from '@/components/Rich'
 
 const REPLY =
   'Fix the onboarding. Show the first win in five minutes, then send the day-two email that asks them back.'
 
+/** Pause after a character. Punctuation gets a beat, like a person typing. */
+function waitAfter(char: string): number {
+  if (char === '.') return 240
+  if (char === ',') return 110
+  return 24
+}
+
 /**
- * The hero chat. The answer is complete on first paint, so the panel reads as
- * a finished reply, not a cut-off one. The composer opens the sign-up panel.
+ * The hero chat. Vera thinks, then types her answer. The composer opens the
+ * sign-up panel. Reduced motion shows the whole reply at once.
  */
 export function VeraChat() {
+  const [shown, setShown] = useState('')
+  const [thinking, setThinking] = useState(true)
+  const [done, setDone] = useState(false)
+
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      setShown(REPLY)
+      setThinking(false)
+      setDone(true)
+      return
+    }
+
+    let index = 0
+    let timer = 0
+
+    const tick = () => {
+      index += 1
+      setShown(REPLY.slice(0, index))
+      if (index >= REPLY.length) {
+        setDone(true)
+        return
+      }
+      timer = window.setTimeout(tick, waitAfter(REPLY[index - 1]))
+    }
+
+    // A short beat of typing dots before the first word.
+    timer = window.setTimeout(() => {
+      setThinking(false)
+      tick()
+    }, 420)
+
+    return () => window.clearTimeout(timer)
+  }, [])
+
   return (
     <div className="chat chat--mock">
       <div className="chat__scroll">
@@ -31,9 +74,23 @@ export function VeraChat() {
             </div>
             <div className="chat__answer">
               <div className="chat__text">
-                <Rich text={REPLY} />
+                <span className="sr">{REPLY}</span>
+                <div className="rich" aria-hidden="true">
+                  {thinking ? (
+                    <div className="typing">
+                      <i />
+                      <i />
+                      <i />
+                    </div>
+                  ) : (
+                    <p>
+                      {shown}
+                      {!done && <span className="chat__caret" />}
+                    </p>
+                  )}
+                </div>
               </div>
-              <ChatActions text={REPLY} />
+              {done && <ChatActions text={REPLY} />}
             </div>
           </div>
         </div>

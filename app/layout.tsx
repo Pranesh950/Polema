@@ -6,7 +6,7 @@ import './chat.css'
 export const metadata: Metadata = {
   title: 'Polema: a marketing team you talk to',
   description:
-    'A CMO answers your messages and nine specialist desks do the work. Ads run on podcasts, Reels, YouTube, LinkedIn and newsletters.',
+    'A CMO answers your messages and nine specialist desks write plans and drafts in your brand voice. Review, edit and export them from your office.',
 }
 
 export const viewport: Viewport = {
