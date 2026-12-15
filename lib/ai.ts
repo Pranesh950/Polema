@@ -185,11 +185,16 @@ async function attempt<T>(
   budget: number,
 ): Promise<T | null> {
   failures = []
+  // One budget for the whole turn, not one per key. A second key must not
+  // double the wait when the first one stalls.
+  const deadline = Date.now() + budget
 
   for (const config of allConfigs()) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
     activate(config)
     const controller = new AbortController()
-    const timer = setTimeout(() => controller.abort(), budget)
+    const timer = setTimeout(() => controller.abort(), remaining)
     try {
       const result = await work(controller.signal)
       if (result) return result
@@ -740,11 +745,28 @@ async function cmoReply(
   )
 
   const body = asText(result.finalOutput)
-  if (!body) return null
+  // The delegation is set inside a tool closure, so read it through a stable
+  // local. TypeScript cannot see a closure write on the original variable.
+  const handed = delegation as Delegation | null
+  if (!body && !handed && !createdJobs.length && !createdDrafts.length) return null
+
+  // A tool may finish the work and the model may still return empty text.
+  // Keep the work and say what happened instead of dropping it.
+  const fallback = createdJobs.length
+    ? [
+        `Set up ${createdJobs.length === 1 ? 'the job' : 'the jobs'}:`,
+        ...createdJobs.map((job) => `- ${job.title} — ${job.when}`),
+        'Each run writes a draft for you to review. Nothing is posted or sent.',
+      ].join('\n')
+    : createdDrafts.length
+      ? `Saved ${createdDrafts.length === 1 ? 'the draft' : `${createdDrafts.length} drafts`} to Drafts. Nothing was sent.`
+      : handed
+        ? `The document “${handed.title}” is ready on ${handed.agentName}'s desk.`
+        : 'Done.'
 
   return {
-    body,
-    delegation,
+    body: body || fallback,
+    delegation: handed,
     createdJobs: createdJobs.length ? createdJobs : undefined,
     createdDrafts: createdDrafts.length ? createdDrafts : undefined,
   }
@@ -835,6 +857,8 @@ export async function aiChat(input: {
   jobTools?: JobToolkit
   draftTools?: DraftToolkit
   brand?: BrandProfile | null
+  /** A tool turn gets a shorter budget so a fallback can still run. */
+  budget?: number
 }): Promise<AiReply | null> {
   return attempt(async (signal) => {
     if (input.person.role === 'cmo') return cmoReply(input, signal)
@@ -859,5 +883,5 @@ export async function aiChat(input: {
 
     const body = asText(result.finalOutput)
     return body ? { body, delegation: null } : null
-  }, 80_000)
+  }, input.budget ?? 80_000)
 }

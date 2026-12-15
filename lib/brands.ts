@@ -80,7 +80,7 @@ export function createBrandFromForm(
 /** The line under the composer. */
 export function talkingAs(name: string | null | undefined): string {
   const clean = String(name ?? '').trim()
-  return clean ? `Talking as ${clean}` : 'No brand yet'
+  return clean ? `Talking as ${clean}` : 'No brand set'
 }
 
 /** Guard: a brand switch hands back only the brand now on screen. */

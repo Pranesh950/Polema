@@ -13,6 +13,8 @@ export type MessageData = {
   conversationId?: string | null
   author: 'agent' | 'you'
   body: string
+  /** A client-only button under a reply, such as "Set up brand". */
+  action?: { type: 'brand'; label: string }
 }
 
 export type ConversationData = {

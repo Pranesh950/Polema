@@ -12,7 +12,8 @@
     "test:publish": "node scripts/test-publish.ts",
     "test:brand": "node scripts/test-brand.ts",
     "test:brands": "node scripts/test-brands.ts",
-    "test:calendar": "node scripts/test-calendar.ts"
+    "test:calendar": "node scripts/test-calendar.ts",
+    "test:schedule": "node scripts/test-schedule.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.38",

@@ -338,7 +338,7 @@ async function main() {
   // The line under the composer names the brand on screen.
   {
     assert.equal(talkingAs('Northwind'), 'Talking as Northwind', 'the line names the brand')
-    assert.equal(talkingAs(''), 'No brand yet', 'with no brand the line says so')
+    assert.equal(talkingAs(''), 'No brand set', 'with no brand the line says so')
     console.log('ok 6: the composer names the brand')
   }
 

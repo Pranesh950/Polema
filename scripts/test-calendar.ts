@@ -280,7 +280,23 @@ async function main() {
     console.log('ok 9: a brand switch returns the new brand\'s jobs and drafts, with no reload')
   }
 
-  console.log('PASS: 9 checks')
+  // 10. The viewer's local day decides where a draft sits.
+  {
+    const late = draft({ id: 'late-utc', plannedAt: '2026-12-15T03:51:00.000Z' })
+    const ny = calendarByDay([late], '2026-12', null, 'America/New_York')
+    assert.deepEqual(Object.keys(ny), ['2026-12-14'], '03:51 UTC is the evening of 14 Dec in New York')
+    assert.equal(ny['2026-12-14'][0].minutes, 22 * 60 + 51, 'the row keeps the local clock')
+
+    const edge = draft({ id: 'edge-utc', plannedAt: '2026-12-01T02:00:00.000Z' })
+    assert.equal(calendarDrafts([edge], '2026-12', null, 'America/New_York').length, 0, 'a UTC December draft can be November locally')
+    assert.equal(calendarDrafts([edge], '2026-11', null, 'America/New_York').length, 1, 'and it shows in the local month')
+
+    const tokyo = calendarByDay([late], '2026-12', null, 'Asia/Tokyo')
+    assert.deepEqual(Object.keys(tokyo), ['2026-12-15'], '03:51 UTC is midday on 15 Dec in Tokyo')
+    console.log('ok 10: the viewer\'s local day decides where a draft sits')
+  }
+
+  console.log('PASS: 10 checks')
 }
 
 main().catch((error) => {

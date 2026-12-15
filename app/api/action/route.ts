@@ -10,6 +10,7 @@ import { profileComplete, profileFromRow, sanitiseProfile } from '@/lib/profile'
 import { toolStatus } from '@/lib/web'
 import { jobToolkit } from '@/lib/jobs-store'
 import type { CreatedJob } from '@/lib/jobs'
+import { cadenceWords } from '@/lib/jobs'
 import { draftToolkit, draftStore, loadDrafts } from '@/lib/drafts-store'
 import { approveDraft, reopenDraft, type CreatedDraft, type DraftStatus } from '@/lib/drafts'
 import { queueDraft } from '@/lib/publish/queue'
@@ -26,6 +27,7 @@ import { createBrandFromForm } from '@/lib/brands'
 import { pickName, ROLE_MAP } from '@/lib/roles'
 import { ensureRoster } from '@/lib/roster'
 import { buildEditBrief } from '@/lib/video'
+import { parseScheduleRequest } from '@/lib/schedule'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -75,6 +77,18 @@ async function brandTimezone(sql: Sql, userId: string, brandId: string): Promise
   return rows[0]?.timezone ? String(rows[0].timezone) : 'UTC'
 }
 
+/** A viewer's zone, when it is real. Bad input falls back to the brand clock. */
+function safeZone(value: unknown, fallback: string): string {
+  const zone = String(value ?? '').trim()
+  if (!zone) return fallback
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: zone }).format(new Date())
+    return zone
+  } catch {
+    return fallback
+  }
+}
+
 /** The month grid's drafts, for one brand. */
 async function calendarPayload(sql: Sql, userId: string, brandId: string, monthInput: unknown) {
   const month = readMonth(typeof monthInput === 'string' ? monthInput : null)
@@ -94,6 +108,10 @@ const JOBS_RE =
 /** A save-as-draft ask needs the draft tool, which the nanobot bridge lacks. */
 const DRAFTS_RE =
   /\b(save (that|this|it)|keep (that|this)|make (that|this|it) (a|an|into a) draft|turn (that|this|it) into a draft|as a draft|draft (that|this|it)|save as a draft|add (that|it|this) to drafts)\b/i
+
+/** A real writing ask. Without a brand, the CMO asks for one first. */
+const WORK_RE =
+  /\b(write|draft|email|post|note|launch|copy|headline|landing page|ad|newsletter|sequence|script|blog|article|linkedin|substack)\b/i
 
 export async function POST(request: Request) {
   let payload: Payload
@@ -349,6 +367,7 @@ export async function POST(request: Request) {
       let handoff: { name: string; role: string; title: string } | null = null
       let made: CreatedJob[] = []
       let draftsMade: CreatedDraft[] = []
+      let action: { type: 'brand'; label: string } | null = null
       const started = Date.now()
       const historyRows = await sql`
         select author, body from messages
@@ -387,12 +406,20 @@ export async function POST(request: Request) {
       const draftTools =
         String(agent.role) === 'cmo' && brandId ? draftToolkit(sql, me.id, brandId) : undefined
 
+      // A writing or schedule ask with no brand used to stop at a question.
+      // Give the owner one short prompt and a button to the brand form instead.
+      if (!brandId && (WORK_RE.test(message) || useJobRuntime)) {
+        body =
+          'I can write that. Set your brand first so the draft sounds like you. Add the name, audience and voice, then ask again.'
+        action = { type: 'brand', label: 'Set up brand' }
+      }
+
       // A stalled nanobot turn used to wait out its deadline and then start a
       // backup model, which is how one chat spent 109 s. The backup now starts
       // after 45 s in the background and is dropped if nanobot answers first.
       let hedge: { promise: Promise<AiReply | null>; cancel: () => void } | null = null
       let hedgeMs: number | null = null
-      if (String(agent.role) === 'cmo' && nanobotEnabled() && aiEnabled() && !useTools) {
+      if (String(agent.role) === 'cmo' && nanobotEnabled() && aiEnabled() && !useTools && !body) {
         const teamRows = await sql`select id, role, name from agents where user_id = ${me.id}`
         hedge = delayed(HEDGE_DELAY_MS, async () => {
           const startedAt = Date.now()
@@ -405,7 +432,7 @@ export async function POST(request: Request) {
             brand,
             jobTools,
             draftTools,
-            team: teamRows.map((row) => ({
+                          team: teamRows.map((row) => ({
               id: String(row.id),
               role: String(row.role),
               name: String(row.name),
@@ -417,7 +444,7 @@ export async function POST(request: Request) {
       }
       // Schedule, draft and web-tool asks need the Agent SDK tools, so nanobot
       // must not answer them: it has no tool that writes a job or a draft.
-      if (String(agent.role) === 'cmo' && nanobotEnabled() && !useTools) {
+      if (String(agent.role) === 'cmo' && nanobotEnabled() && !useTools && !body) {
         try {
           // Nanobot keeps its own session per chat, but a brand-new thread has
           // no idea which company it works for. Send a compact office brief,
@@ -496,6 +523,7 @@ export async function POST(request: Request) {
                 role: String(row.role),
                 name: String(row.name),
               })),
+              budget: useJobRuntime ? 55_000 : 80_000,
             })
             aiMs = Date.now() - aiStarted
           }
@@ -537,6 +565,50 @@ export async function POST(request: Request) {
           }
         } catch (error) {
           console.error('AI chat failed:', describeAiError(error))
+        }
+      }
+
+      // The model can be slow or empty on a long schedule sentence. Read the
+      // schedule from the message and create the job, so the ask still lands.
+      if (!body && useJobRuntime && jobTools) {
+        const parsed = parseScheduleRequest(message)
+        if (parsed) {
+          try {
+            const existing = await jobTools.list()
+            const already = existing.find((job) => {
+              if (job.title !== parsed.title) return false
+              return parsed.times.some((time) => {
+                const [hour, minute] = time.split(':').map(Number)
+                return job.hour === hour && job.minute === minute
+              })
+            })
+            if (already) {
+              made = [
+                {
+                  id: already.id,
+                  title: already.title,
+                  role: already.role,
+                  when: `${cadenceWords(already)} (${already.timezone})`,
+                  nextRunAt: already.nextRunAt,
+                },
+              ]
+              body = `The job is already set up: ${already.title}. Each run writes a draft for you to review. Nothing is posted or sent.`
+              note = 'The model did not answer, and the job was already there.'
+            } else {
+              const created = await jobTools.create(parsed)
+              made = created
+              body = [
+                `I read the schedule in your message and set up ${created.length === 1 ? 'the job' : 'the jobs'}:`,
+                ...created.map((job) => `- ${job.title} — ${job.when}`),
+                'Each run writes a draft for you to review. Nothing is posted or sent.',
+              ].join('\n')
+              note = 'The model did not answer, so I read the schedule from your message.'
+            }
+          } catch (error) {
+            body = `I could not set that up: ${error instanceof Error ? error.message : 'unknown error'}.`
+          }
+        } else {
+          body = 'I can set that up. Give me a day and a time, for example “every day at 9am UTC”.'
         }
       }
 
@@ -644,6 +716,7 @@ export async function POST(request: Request) {
         usedAi,
         ms: Date.now() - started,
         conversationId,
+        action,
         created: made,
         jobs: jobTools ? await jobTools.list() : [],
         createdDrafts: draftsMade,
@@ -925,6 +998,23 @@ export async function POST(request: Request) {
       return ok({ draft })
     }
 
+    /** Remove one draft for good. The owner confirms in the panel first. */
+    case 'draft-delete': {
+      const me = await currentUser()
+      if (!me) return bad('Your session expired. Log in again.', 401)
+
+      const draftId = String(payload.draftId ?? '')
+      if (!UUID_RE.test(draftId)) return bad('That draft is not here.', 404)
+
+      const rows = await sql`
+        delete from drafts
+        where id = ${draftId} and user_id = ${me.id}
+        returning id
+      `
+      if (!rows.length) return bad('That draft is not here.', 404)
+      return ok({ deleted: draftId })
+    }
+
     /** One brief per owner. The panel saves the whole form at once. */
     case 'brand-save': {
       const me = await currentUser()
@@ -1071,7 +1161,7 @@ export async function POST(request: Request) {
       if (!ids.length) return bad('That draft is not here.', 404)
 
       const store = draftStore(sql)
-      const timezone = await brandTimezone(sql, me.id, current.id)
+      const timezone = safeZone(payload.timeZone, await brandTimezone(sql, me.id, current.id))
       const moves: { id: string; plannedAt: string }[] = []
 
       for (const id of ids) {

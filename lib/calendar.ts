@@ -130,10 +130,55 @@ function plannedDate(draft: Pick<CalendarDraft, 'plannedAt'>): Date | null {
   return Number.isNaN(date.getTime()) ? null : date
 }
 
-export function dayKeyOf(draft: Pick<CalendarDraft, 'plannedAt'>): string | null {
+/** The viewer's clock parts for one moment. Bad zones fall back to UTC. */
+function zoneParts(date: Date, timeZone: string): { year: number; month: number; day: number; hour: number; minute: number } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: timeZone || 'UTC',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).formatToParts(date)
+    const value = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+    const hour = value('hour')
+    return {
+      year: value('year'),
+      month: value('month'),
+      day: value('day'),
+      hour: hour === 24 ? 0 : hour,
+      minute: value('minute'),
+    }
+  } catch {
+    return {
+      year: date.getUTCFullYear(),
+      month: date.getUTCMonth() + 1,
+      day: date.getUTCDate(),
+      hour: date.getUTCHours(),
+      minute: date.getUTCMinutes(),
+    }
+  }
+}
+
+/** The local day key for a moment, in the viewer's zone. */
+export function dayKeyOfDate(date: Date, timeZone = 'UTC'): string {
+  const parts = zoneParts(date, timeZone)
+  return `${parts.year}-${pad(parts.month)}-${pad(parts.day)}`
+}
+
+/** The local month key for a moment, in the viewer's zone. */
+export function monthKeyOfDate(date: Date, timeZone = 'UTC'): string {
+  const parts = zoneParts(date, timeZone)
+  return `${parts.year}-${pad(parts.month)}`
+}
+
+/** The local day key for a draft's planned slot. */
+export function dayKeyOf(draft: Pick<CalendarDraft, 'plannedAt'>, timeZone = 'UTC'): string | null {
   const date = plannedDate(draft)
   if (!date) return null
-  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`
+  return dayKeyOfDate(date, timeZone)
 }
 
 /**
@@ -144,17 +189,19 @@ export function calendarDrafts(
   drafts: CalendarDraft[],
   key: string,
   brandId: string | null,
+  timeZone = 'UTC',
 ): CalendarItem[] {
   return drafts
     .filter((draft) => (brandId ? draft.brandId === undefined || draft.brandId === brandId : true))
     .map((draft) => {
       const date = plannedDate(draft)
       if (!date) return null
-      if (dayKeyOf(draft)?.slice(0, 7) !== key) return null
+      const parts = zoneParts(date, timeZone)
+      if (`${parts.year}-${pad(parts.month)}` !== key) return null
       return {
         ...draft,
         state: draftState(draft),
-        minutes: date.getUTCHours() * 60 + date.getUTCMinutes(),
+        minutes: parts.hour * 60 + parts.minute,
       }
     })
     .filter((item): item is CalendarItem => item !== null)
@@ -166,10 +213,11 @@ export function calendarByDay(
   drafts: CalendarDraft[],
   key: string,
   brandId: string | null,
+  timeZone = 'UTC',
 ): Record<string, CalendarItem[]> {
   const byDay: Record<string, CalendarItem[]> = {}
-  for (const item of calendarDrafts(drafts, key, brandId)) {
-    const day = dayKeyOf(item)
+  for (const item of calendarDrafts(drafts, key, brandId, timeZone)) {
+    const day = dayKeyOf(item, timeZone)
     if (!day) continue
     if (!byDay[day]) byDay[day] = []
     byDay[day].push(item)
@@ -184,17 +232,19 @@ export function calendarByDay(
 export function draftsByDay(
   drafts: CalendarDraft[],
   brandId: string | null,
+  timeZone = 'UTC',
 ): Record<string, CalendarItem[]> {
   const byDay: Record<string, CalendarItem[]> = {}
   for (const draft of drafts) {
     if (brandId && draft.brandId !== undefined && draft.brandId !== brandId) continue
-    const day = dayKeyOf(draft)
+    const day = dayKeyOf(draft, timeZone)
     const date = plannedDate(draft)
     if (!day || !date) continue
+    const parts = zoneParts(date, timeZone)
     const item: CalendarItem = {
       ...draft,
       state: draftState(draft),
-      minutes: date.getUTCHours() * 60 + date.getUTCMinutes(),
+      minutes: parts.hour * 60 + parts.minute,
     }
     if (!byDay[day]) byDay[day] = []
     byDay[day].push(item)
