@@ -8,7 +8,7 @@
  */
 
 import assert from 'node:assert/strict'
-import { nextRunAt, runDueJobs, type JobRecord, type JobRunRecord, type JobStore } from '../lib/jobs.ts'
+import { cadenceFromAsk, nextRunAt, runDueJobs, type JobRecord, type JobRunRecord, type JobStore } from '../lib/jobs.ts'
 
 const JOB: JobRecord = {
   id: 'job-1',
@@ -245,6 +245,11 @@ async function main() {
     // 2026-12-11 is a Friday; the next weekday slot is Friday 10:30, then Monday.
     assert.equal(nextRunAt(weekdays, new Date('2026-12-11T09:00:00.000Z')).toISOString(), '2026-12-11T10:30:00.000Z', 'the same Friday can still run')
     assert.equal(nextRunAt(weekdays, new Date('2026-12-11T11:00:00.000Z')).toISOString(), '2026-12-14T10:30:00.000Z', 'after Friday it waits for Monday')
+
+    const friday = cadenceFromAsk('weekly', 'Please set up a recurring job for every Friday at 16:30 UTC')
+    assert.deepEqual(friday, { cadence: 'weekly', days: [5] }, 'a bare weekly with a named day uses that day')
+    const monday = cadenceFromAsk('weekly', 'Write a recap every week')
+    assert.deepEqual(monday, { cadence: 'weekly', days: [1] }, 'a bare weekly with no day still defaults to Monday')
     console.log('ok 5: time maths holds for zones and weekdays')
   }
 

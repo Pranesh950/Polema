@@ -93,9 +93,7 @@ const DAY_TOKENS: Record<string, number> = {
 export function plainTime(hour: number, minute: number): string {
   const h = Math.max(0, Math.min(23, Math.round(hour)))
   const m = Math.max(0, Math.min(59, Math.round(minute)))
-  const suffix = h < 12 ? 'AM' : 'PM'
-  const face = h % 12 === 0 ? 12 : h % 12
-  return `${face}:${String(m).padStart(2, '0')} ${suffix}`
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
 }
 
 /** "9", "9am", "09:30", "17:00", "1 PM" → { hour, minute }. Null when unreadable. */
@@ -132,7 +130,26 @@ export function parseCadence(raw: string): { cadence: 'daily' | 'weekly' | 'hour
   return { cadence: 'daily', days: null }
 }
 
-/** "Every day at 9:00 AM" / "Every Mon, Wed at 9:00 AM" / "Every hour at :15". */
+const DAY_WORD_RE = /\b(sunday|monday|tuesday|wednesday|thursday|friday|saturday|sun|mon|tue|tues|wed|thu|thur|thurs|fri|sat)\b/i
+
+/**
+ * Use the cadence the model sent, but if it sent a bare "weekly" and the task
+ * names a day, read that day. "Every Friday" must not become every Monday.
+ */
+export function cadenceFromAsk(raw: string, text = ''): { cadence: 'daily' | 'weekly' | 'hourly'; days: number[] | null } {
+  const parsed = parseCadence(raw)
+  if (
+    parsed.cadence === 'weekly' &&
+    !DAY_WORD_RE.test(raw) &&
+    !/\b(weekday|weekend|workday)\b/i.test(raw) &&
+    DAY_WORD_RE.test(text)
+  ) {
+    return parseCadence(text)
+  }
+  return parsed
+}
+
+/** "Every day at 09:00" / "Every Mon, Wed at 09:00" / "Every hour at :15". */
 export function cadenceWords(job: Pick<JobRecord, 'cadence' | 'minute' | 'hour' | 'days'>): string {
   if (job.cadence === 'hourly') return `Every hour at :${String(job.minute).padStart(2, '0')}`
   const time = plainTime(job.hour, job.minute)

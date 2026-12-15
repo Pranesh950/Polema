@@ -428,7 +428,17 @@ function toolLine(): string {
 }
 
 function houseRules(): string {
+  const today = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'UTC',
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  }).format(new Date())
   return [
+    `Today is ${today} (UTC). Use this year in every date.`,
+    'Write dates as "Tue 15 Dec 2026" and times in 24-hour form, for example 09:15 or 16:30.',
+    'Never leave bracketed placeholders such as [First name] or [Insert your link] in copy. Write a real greeting such as "Hi there," and a call to action without a URL, then ask for the missing link in one line after the draft.',
     'Answer as a sharp colleague, not a report generator.',
     'Lead with the answer in the first two sentences. Put the reasoning after it.',
     'Plain markdown, short paragraphs, no top-level heading for a normal chat reply.',
@@ -636,7 +646,9 @@ async function cmoReply(
           role: z
             .enum(['content', 'seo', 'paid', 'email', 'social', 'brand', 'analytics', 'video', 'copy'])
             .describe('The specialist who runs it.'),
-          cadence: z.string().describe('daily, weekdays, weekly, hourly, or days such as "mon,wed,fri".'),
+          cadence: z
+            .string()
+            .describe('daily, weekdays, hourly, or the exact weekdays such as "mon,wed,fri". For a single weekday pass that day, for example "fri" for every Friday. Never pass bare "weekly".'),
           times: z.array(z.string()).min(1).max(8).describe('One wall-clock time per job: "09:00", "1pm", "17:00".'),
           timezone: z.string().optional().describe('An IANA zone, for example Europe/London. Default UTC.'),
         }),

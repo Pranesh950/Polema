@@ -109,6 +109,10 @@ const JOBS_RE =
 const DRAFTS_RE =
   /\b(save (that|this|it)|keep (that|this)|make (that|this|it) (a|an|into a) draft|turn (that|this|it) into a draft|as a draft|draft (that|this|it)|save as a draft|add (that|it|this) to drafts)\b/i
 
+/** Pausing, resuming, deleting or listing jobs is not a create request. */
+const MANAGE_JOBS_RE =
+  /\b(pause|resume|delete|remove)\s+(the\s+|my\s+|a\s+)?(job|schedule)\b|\b(list|show|what are|which are|how many)\b[^.\n]{0,40}\bjobs?\b|^\s*(?:please\s+|can you\s+|could you\s+)?(pause|resume|delete|remove|list|show)\b/i
+
 /** A real writing ask. Without a brand, the CMO asks for one first. */
 const WORK_RE =
   /\b(write|draft|email|post|note|launch|copy|headline|landing page|ad|newsletter|sequence|script|blog|article|linkedin|substack)\b/i
@@ -568,10 +572,12 @@ export async function POST(request: Request) {
         }
       }
 
-      // The model can be slow or empty on a long schedule sentence. Read the
-      // schedule from the message and create the job, so the ask still lands.
-      if (!body && useJobRuntime && jobTools) {
-        const parsed = parseScheduleRequest(message)
+      // The model can be slow, empty, or say "scheduled" without calling the
+      // tool. Read the schedule from the message and create the job, so the
+      // ask still lands and the reply matches what is really in Jobs.
+      if (useJobRuntime && jobTools && (!body || made.length === 0)) {
+        const manage = MANAGE_JOBS_RE.test(message)
+        const parsed = manage ? null : parseScheduleRequest(message)
         if (parsed) {
           try {
             const existing = await jobTools.list()
@@ -593,7 +599,7 @@ export async function POST(request: Request) {
                 },
               ]
               body = `The job is already set up: ${already.title}. Each run writes a draft for you to review. Nothing is posted or sent.`
-              note = 'The model did not answer, and the job was already there.'
+              note = 'The job was already there, so I did not make a second one.'
             } else {
               const created = await jobTools.create(parsed)
               made = created
@@ -602,13 +608,13 @@ export async function POST(request: Request) {
                 ...created.map((job) => `- ${job.title} — ${job.when}`),
                 'Each run writes a draft for you to review. Nothing is posted or sent.',
               ].join('\n')
-              note = 'The model did not answer, so I read the schedule from your message.'
+              note = 'I read the schedule from your message and created it, so the reply matches Jobs.'
             }
           } catch (error) {
             body = `I could not set that up: ${error instanceof Error ? error.message : 'unknown error'}.`
           }
-        } else {
-          body = 'I can set that up. Give me a day and a time, for example “every day at 9am UTC”.'
+        } else if (!body) {
+          body = 'I can set that up. Give me a day and a time, for example “every day at 09:00 UTC”.'
         }
       }
 

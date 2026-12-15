@@ -1,8 +1,8 @@
 import type { Sql } from './db'
 import {
+  cadenceFromAsk,
   cadenceWords,
   nextRunAt,
-  parseCadence,
   parseTime,
   plainTime,
   type CreatedJob,
@@ -183,7 +183,9 @@ export function jobToolkit(sql: Sql, userId: string, brandId: string): JobToolki
       if (!times.length) throw new Error('No run time could be read.')
       if (times.length > 8) throw new Error('Use eight times or fewer.')
 
-      const { cadence, days } = parseCadence(String(input.cadence ?? 'daily'))
+      // A bare "weekly" from the model has no day. Read the day from the task
+      // text so "every Friday" does not silently become every Monday.
+      const { cadence, days } = cadenceFromAsk(String(input.cadence ?? 'daily'), `${instruction} ${title}`)
       const timezone = validZone(String(input.timezone ?? 'UTC').trim() || 'UTC')
       const created: CreatedJob[] = []
 
