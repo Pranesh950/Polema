@@ -950,6 +950,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
     const pathChanged = url.pathname !== path
     const month = panel === 'calendar' ? calendarMonth : null
     const currentMonth = url.searchParams.get('month')
+    url.pathname = path
     if (month) url.searchParams.set('month', month)
     else url.searchParams.delete('month')
 
