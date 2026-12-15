@@ -1435,7 +1435,7 @@
 /* ---------- sheets ---------- */
 
 .hq__panel--wide {
-  width: 100%;
+  width: min(700px, calc(100vw - 16px));
 }
 
 /* The month needs room for a channel and a title on one line. */
