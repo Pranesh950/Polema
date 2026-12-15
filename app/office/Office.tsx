@@ -2102,7 +2102,7 @@ export function Office({ data }: { data: OfficeData }) {
                           }}
                         />
                       </label>
-                      <p className="hq__draft-note">Moves this day&apos;s drafts. A sent draft stays where it is.</p>
+                      <p className="hq__draft-note">Moves this day&apos;s drafts to the date you pick.</p>
                     </>
                   )}
                 </>

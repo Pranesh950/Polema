@@ -143,16 +143,24 @@ export async function POST(request: Request) {
         values (${userId}, 'cmo', ${name}, 0)
         returning id
       `
+      const agentId = String(agentRows[0].id)
+      // The intro belongs to a fresh conversation, so the first message names
+      // the chat instead of landing in a migrated "Earlier chat".
+      const conversationRows = await sql`
+        insert into conversations (user_id, agent_id, title)
+        values (${userId}, ${agentId}, 'New chat')
+        returning id
+      `
       await sql`
-        insert into messages (agent_id, author, body)
-        values (${String(agentRows[0].id)}, 'agent', ${intro('cmo', company)})
+        insert into messages (agent_id, conversation_id, author, body)
+        values (${agentId}, ${String(conversationRows[0].id)}, 'agent', ${intro('cmo', company)})
       `
       // The whole team is already on the floor, and the company gets its first brand.
       await ensureRoster(sql, userId)
       await brandListStore(sql).create(userId, { name: company }, new Date())
 
       await createSession(userId)
-      return ok({ agentId: String(agentRows[0].id) })
+      return ok({ agentId })
     }
 
     case 'login': {
@@ -407,7 +415,9 @@ export async function POST(request: Request) {
           return answer
         })
       }
-      if (String(agent.role) === 'cmo' && nanobotEnabled() && !useToolRuntime && !useJobRuntime) {
+      // Schedule, draft and web-tool asks need the Agent SDK tools, so nanobot
+      // must not answer them: it has no tool that writes a job or a draft.
+      if (String(agent.role) === 'cmo' && nanobotEnabled() && !useTools) {
         try {
           // Nanobot keeps its own session per chat, but a brand-new thread has
           // no idea which company it works for. Send a compact office brief,

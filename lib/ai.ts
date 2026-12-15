@@ -438,7 +438,7 @@ function houseRules(): string {
     'When the ask is messaging or content, write the actual words and say where they go.',
     'End with the next move: at most three concrete actions, ordered.',
     'Ask at most one clarifying question, and only if a missing fact changes the answer.',
-    'Polema does not connect to outside apps and cannot post, send, publish or pull live analytics. Never say that work went out or that a platform is connected. Write plans and drafts the owner can review, copy and export.',
+    'Polema does not connect to outside apps and cannot post, send, publish or pull live analytics. Never say that work went out or that a platform is connected. Approving a draft does not post it; the owner copies or downloads it. Write plans and drafts the owner can review, copy and export.',
   ].join('\n- ')
 }
 
@@ -712,11 +712,11 @@ async function cmoReply(
   }
 
   const jobLineText = input.jobTools
-    ? 'When the owner asks for anything on a schedule, call create_job. Create one job per time. Then read the times, the timezone and the specialist back to the owner in plain words. Say the job writes a draft; never say it posts or publishes.'
+    ? 'When the owner asks for anything on a schedule, call create_job. Create one job per time. Then read the times, the timezone and the specialist back to the owner in plain words. Say the job writes a draft for the owner to review. Never say it posts, publishes or sends.'
     : ''
 
   const draftLineText = input.draftTools
-    ? 'When the owner says save that, save this, keep that, or make it a draft, call save_draft with the full text and the channel: substack_note, substack_post, linkedin, email or other. Then say it is in Drafts. Never say a draft was posted, sent or scheduled.'
+    ? 'When the owner says save that, save this, keep that, or make it a draft, call save_draft with the full text and the channel: substack_note, substack_post, linkedin, email or other. Then say it is in Drafts and that nothing was sent. Never say a draft was posted, sent, published or scheduled to go out. Approving a draft does not post it; the owner copies or downloads it.'
     : ''
 
   const agent = buildAgent(

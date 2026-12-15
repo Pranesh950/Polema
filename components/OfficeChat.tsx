@@ -329,6 +329,12 @@ export function OfficeChat({
     area.current?.focus()
   }
 
+  /** A sidebar choice also closes the phone drawer, so the result is in view. */
+  function nav(action: () => void) {
+    setDrawer(false)
+    action()
+  }
+
   function onScroll() {
     const element = scroll.current
     if (!element) return
@@ -458,7 +464,7 @@ export function OfficeChat({
               autoFocus
             />
           )}
-          <button type="button" className="oc__row" onClick={onOpenOffice}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenOffice)}>
             <IconOffice /> Office
           </button>
           <div className="oc__brand">
@@ -576,19 +582,19 @@ export function OfficeChat({
             )}
           </div>
 
-          <button type="button" className="oc__row" onClick={onOpenJobs}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenJobs)}>
             <IconClock /> Jobs
           </button>
-          <button type="button" className="oc__row" onClick={onOpenDrafts}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenDrafts)}>
             <IconDraft /> Drafts
           </button>
-          <button type="button" className="oc__row" onClick={onOpenCalendar}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenCalendar)}>
             <IconCalendar /> Calendar
           </button>
-          <button type="button" className="oc__row" onClick={onOpenConnections}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenConnections)}>
             <IconPlug /> Connections
           </button>
-          <button type="button" className="oc__row" onClick={onOpenBrand}>
+          <button type="button" className="oc__row" onClick={() => nav(onOpenBrand)}>
             <IconBrand /> Brand
           </button>
           <a className="oc__row" href="/network">
@@ -650,7 +656,7 @@ export function OfficeChat({
               {company.slice(0, 1).toUpperCase()}
             </span>
             <span className="oc__company">{company}</span>
-            <button type="button" className="oc__icon" onClick={onOpenSettings} aria-label="Open settings">
+            <button type="button" className="oc__icon" onClick={() => nav(onOpenSettings)} aria-label="Open settings">
               <IconGear />
             </button>
           </div>
