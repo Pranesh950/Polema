@@ -114,6 +114,34 @@ export function splitDraftOutput(output: string, fallbackTitle: string): { title
   return { title: String(fallbackTitle || 'Draft').slice(0, 120), body: text }
 }
 
+/**
+ * Copy must be ready to paste. Replace common bracketed placeholders with
+ * plain words rather than leaving a hole the owner has to clean up.
+ */
+export function scrubPlaceholders(body: string): string {
+  const text = String(body ?? '')
+  if (!/\[[^\]\n]{1,80}\]/.test(text)) return text
+  const lines = text.split('\n').map((line) => {
+    const trimmed = line.trim()
+    if (/^\[[^\]\n]*(link|url|signup|sign-up|cta)[^\]\n]*\]$/i.test(trimmed)) {
+      return 'Reply to this email and we will send you the sign-up link.'
+    }
+    return line
+      .replace(/\b(hi|hey|hello)\s+\[(?:first name|name)\]/gi, '$1 there')
+      .replace(/\[(?:first name|name)\]/gi, 'there')
+      .replace(/\[(?:your name|sender name|signature)\]/gi, 'The team')
+      .replace(/\[(?:company|your company|company name|brand)\]/gi, 'our team')
+      .replace(/\[(?:date|deadline)\]/gi, 'soon')
+      .replace(/\[[^\]\n]{1,80}\]/g, '')
+  })
+  return lines
+    .join('\n')
+    .replace(/[ \t]+\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/[ \t]{2,}/g, ' ')
+    .trim()
+}
+
 /** A job run turns its document into one draft, linked to the job and the run. */
 export function createDraftFromRun(
   store: DraftStore,
@@ -134,7 +162,7 @@ export function createDraftFromRun(
     jobId: input.job.id,
     role: input.job.role,
     title,
-    body,
+    body: scrubPlaceholders(body),
     channel,
     plannedAt: input.plannedAt,
     brandName: input.brand?.name?.trim() || null,

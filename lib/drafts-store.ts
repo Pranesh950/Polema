@@ -3,7 +3,7 @@ import type { DraftChannel, DraftRecord, DraftStatus, DraftStore, DraftToolkit }
 import { PUBLISH_STATUSES, type PublishStatus } from './publish/types'
 import { brandBlock } from './brand'
 import { brandStore } from './brand-store'
-import { validChannel } from './drafts'
+import { scrubPlaceholders, validChannel } from './drafts'
 
 type Row = Record<string, any>
 
@@ -125,7 +125,7 @@ export function draftToolkit(sql: Sql, userId: string, brandId: string): DraftTo
   return {
     async save({ title, body, channel }) {
       const cleanTitle = String(title ?? '').trim().slice(0, 120) || 'Untitled draft'
-      const cleanBody = String(body ?? '').trim().slice(0, 20_000)
+      const cleanBody = scrubPlaceholders(String(body ?? '').trim().slice(0, 20_000))
       if (!cleanBody) throw new Error('A draft needs some text.')
       // Keep the brief the CMO was reading, so the draft records its source.
       const brand = await brandStore(sql).get(userId, brandId)

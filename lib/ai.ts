@@ -707,7 +707,7 @@ async function cmoReply(
       tool({
         name: 'save_draft',
         description:
-          'Save text as a draft the owner can read, edit and approve. Use it when the owner says save that, save this, keep that, or make it a draft. Nothing is sent.',
+          'Save text as a draft the owner can read, edit and approve. Use it when the owner says save that, save this, keep that, or make it a draft. The body must be ready to copy: never include bracketed placeholders such as [First name] or [Insert your link]. If a link is missing, write the draft without a URL and ask for the link in one line after the draft. Nothing is sent.',
         parameters: z.object({
           title: z.string().min(3).max(120).describe('A short title for the draft.'),
           body: z.string().min(1).max(20_000).describe('The full markdown text, ready to read.'),
@@ -719,7 +719,7 @@ async function cmoReply(
           try {
             const draft = await draftTools.save({ title, body, channel })
             createdDrafts.push({ id: draft.id, title: draft.title, channel: draft.channel })
-            return `Saved "${draft.title}" as a draft (${channelLabel(draft.channel)}). Tell the owner in one line that it is in Drafts, and that nothing was sent.`
+            return `Saved "${draft.title}" as a draft (${channelLabel(draft.channel)}). Tell the owner in one line that it is in Drafts, and that nothing was sent. Do not mention placeholders; the draft is ready to copy. If a link is still missing, ask for it in one plain sentence.`
           } catch (error) {
             return `The draft was not saved: ${error instanceof Error ? error.message : 'unknown error'}`
           }
@@ -733,7 +733,7 @@ async function cmoReply(
     : ''
 
   const draftLineText = input.draftTools
-    ? 'When the owner says save that, save this, keep that, or make it a draft, call save_draft with the full text and the channel: substack_note, substack_post, linkedin, email or other. Then say it is in Drafts and that nothing was sent. Never say a draft was posted, sent, published or scheduled to go out. Approving a draft does not post it; the owner copies or downloads it.'
+    ? 'When the owner says save that, save this, keep that, or make it a draft, call save_draft with the full text and the channel: substack_note, substack_post, linkedin, email or other. Write copy with no bracketed placeholders: use "Hi there," and a plain call to action, then ask for a missing link in one sentence after the draft. Then say it is in Drafts and that nothing was sent. Never say a draft was posted, sent, published or scheduled to go out. Approving a draft does not post it; the owner copies or downloads it.'
     : ''
 
   const agent = buildAgent(

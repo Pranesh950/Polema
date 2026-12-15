@@ -13,6 +13,7 @@ import {
   createDraftFromRun,
   csvFromMarkdown,
   reopenDraft,
+  scrubPlaceholders,
   type DraftRecord,
   type DraftStore,
 } from '../lib/drafts.ts'
@@ -259,7 +260,18 @@ async function main() {
     console.log('ok 4: CSV is offered for rows only')
   }
 
-  console.log('PASS: 4 checks')
+  // 5. Copy saved from the model has no bracketed placeholders.
+  {
+    const raw = 'Hi [First name],\n\n[Insert your signup link]\n\n[Your name]\n[Company]'
+    const clean = scrubPlaceholders(raw)
+    assert.ok(!clean.includes('[') && !clean.includes(']'), 'no brackets remain')
+    assert.ok(clean.includes('Hi there,'), 'the greeting is plain')
+    assert.ok(clean.includes('we will send you the sign-up link'), 'the link line becomes a plain call to action')
+    assert.equal(scrubPlaceholders('No placeholders here.'), 'No placeholders here.', 'plain copy is unchanged')
+    console.log('ok 5: saved copy has no bracketed placeholders')
+  }
+
+  console.log('PASS: 5 checks')
 }
 
 main().catch((error) => {
