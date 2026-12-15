@@ -10575,3 +10575,13 @@ body {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* A focus ring and a pressed state on every control, even new ones. */
+:where(button, a, input, textarea, select, summary, [role='button']):focus-visible {
+  outline: 2px solid #c6f24e;
+  outline-offset: 2px;
+}
+
+:where(button:not(:disabled), a, [role='button']):active {
+  opacity: 0.78;
+}

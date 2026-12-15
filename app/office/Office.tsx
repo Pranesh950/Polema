@@ -22,10 +22,12 @@ import {
   calendarDrafts,
   calendarLine,
   canMove,
+  dayKeyOfDate,
   draftsByDay,
   itemChannel,
   monthCounts,
   monthGrid,
+  monthKeyOfDate,
   monthTitle,
   readMonth,
   shiftMonth,
@@ -59,7 +61,24 @@ type WorkMode = 'brief' | 'research'
 
 /** Mirrors the server rule: a link or a lookup gets the web tools. */
 const RESEARCH_RE = /(https?:\/\/\S+|\b(look up|search the web|google|browse|visit|open the (site|page|link)|check (their|the|our) (site|website|pricing|page))\b)/i
-type Panel = 'studio' | 'team' | 'settings' | 'jobs' | 'drafts' | 'calendar' | 'connections' | 'brand' | null
+export type Panel = 'studio' | 'team' | 'settings' | 'jobs' | 'drafts' | 'calendar' | 'connections' | 'brand' | null
+
+/** The panels that have a real address. */
+const PANEL_PATHS: Record<Exclude<Panel, null>, string> = {
+  studio: '/office',
+  team: '/office',
+  settings: '/office',
+  jobs: '/office/jobs',
+  drafts: '/office/drafts',
+  calendar: '/office/calendar',
+  connections: '/office/connections',
+  brand: '/office/brand',
+}
+
+function panelFromPath(pathname: string): Panel {
+  const match = /^\/office\/(jobs|drafts|calendar|connections|brand)\/?$/.exec(pathname)
+  return (match?.[1] as Panel | undefined) ?? null
+}
 /** A job line under a reply, in the shape the chat card needs. */
 type JobCard = { id: string; title: string; when: string }
 type DraftCard = { id: string; title: string; channel: string }
@@ -198,7 +217,13 @@ function dayWords(key: string): string {
 function savedWords(value: string): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return 'Saved'
-  return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 /** A created time in the owner's own zone, short and plain. */
@@ -206,7 +231,13 @@ function whenWords(iso: string | null): string {
   if (!iso) return '—'
   const date = new Date(iso)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+  return date.toLocaleString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
 }
 
 /** The state on a draft. Approval is the only state a draft has here. */
@@ -271,7 +302,7 @@ function CharThumb({ sheet, size = 18 }: { sheet: number | null; size?: number }
   )
 }
 
-export function Office({ data }: { data: OfficeData }) {
+export function Office({ data, initialPanel = null }: { data: OfficeData; initialPanel?: Panel }) {
   const router = useRouter()
   const [agents, setAgents] = useState<AgentData[]>(data.agents)
   const [messages, setMessages] = useState<MessageData[]>(data.messages)
@@ -327,7 +358,7 @@ export function Office({ data }: { data: OfficeData }) {
   const [sdkCheck, setSdkCheck] = useState<{ ok: boolean; ms: number | null; sample: string | null; tried: AiCheck['tried'] } | null>(null)
   const [toolsCheck, setToolsCheck] = useState<{ ok: boolean; called: boolean; ms: number | null; tried: AiCheck['tried'] } | null>(null)
   const [checking, setChecking] = useState(false)
-  const [panel, setPanel] = useState<Panel>(null)
+  const [panel, setPanel] = useState<Panel>(initialPanel)
   // Chat is the product. The floor is one click away, not the front door.
   const [view, setView] = useState<View>('chat')
   const [meta, setMeta] = useState<Record<string, ReplyMeta>>({})
@@ -337,6 +368,10 @@ export function Office({ data }: { data: OfficeData }) {
   const [chatError, setChatError] = useState('')
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [starter, setStarter] = useState<{ text: string; nonce: number } | null>(null)
+  const [timeZone, setTimeZone] = useState<string | null>(null)
+  const [calendarBusy, setCalendarBusy] = useState(false)
+  const [confirmDeleteDraft, setConfirmDeleteDraft] = useState<string | null>(null)
   const [workMode, setWorkMode] = useState<WorkMode>('brief')
   const [delegate, setDelegate] = useState<{ agentId: string; nonce: number } | null>(null)
   // Who is on a task right now. The CMO does the work; a specialist is shown while a handoff runs.
@@ -552,7 +587,17 @@ export function Office({ data }: { data: OfficeData }) {
       const replyId = `reply-${Date.now()}`
       setMessages((prev) => [
         ...prev,
-        { id: replyId, agentId: cmo.id, conversationId, author: 'agent', body: String(result.body) },
+        {
+          id: replyId,
+          agentId: cmo.id,
+          conversationId,
+          author: 'agent',
+          body: String(result.body),
+          action:
+            result.action && typeof result.action === 'object'
+              ? (result.action as { type: 'brand'; label: string })
+              : undefined,
+        },
       ])
       const trail = Array.isArray(result.trail) ? (result.trail as TrailStep[]) : []
       setMeta((prev) => ({
@@ -766,6 +811,7 @@ export function Office({ data }: { data: OfficeData }) {
     setOpenDraft(null)
     setEditingDraft(null)
     setCopied(false)
+    setConfirmDeleteDraft(null)
   }
 
   function openConnections() {
@@ -786,7 +832,15 @@ export function Office({ data }: { data: OfficeData }) {
     setBrandNote('')
     setBrandView(null)
     setImportError('')
-    setBrandMode('edit')
+    setBrandMode(brand ? 'edit' : 'new')
+  }
+
+  /** Fill the composer from an empty state, then let the owner send it. */
+  function startAsk(text: string) {
+    setPanel(null)
+    setProfileId(null)
+    setView('chat')
+    setStarter({ text, nonce: Date.now() })
   }
 
   function openCalendar() {
@@ -801,7 +855,9 @@ export function Office({ data }: { data: OfficeData }) {
   /** One month from the store, for the current brand. */
   async function loadMonth(key: string) {
     setCalendarDayKey(null)
+    setCalendarBusy(true)
     const result = await call({ type: 'calendar-month', month: key })
+    setCalendarBusy(false)
     if (!result.ok) {
       setError(result.error ?? 'That month did not load.')
       return
@@ -822,7 +878,13 @@ export function Office({ data }: { data: OfficeData }) {
   /** Move drafts to another day. A sent draft never moves. */
   async function moveDrafts(ids: string[], day: string) {
     if (!ids.length) return
-    const result = await call({ type: 'draft-move', draftIds: ids, day, month: calendarMonth })
+    const result = await call({
+      type: 'draft-move',
+      draftIds: ids,
+      day,
+      month: calendarMonth,
+      timeZone: timeZone ?? 'UTC',
+    })
     if (!result.ok) {
       setError(result.error ?? 'That draft did not move.')
       return
@@ -866,26 +928,74 @@ export function Office({ data }: { data: OfficeData }) {
     setBrandError('')
   }
 
-  /** The month lives in the URL, so a reload lands on the same month. */
+  /** The panel and the month live in the URL, so a reload lands in the same place. */
   useEffect(() => {
-    const params = new URLSearchParams(window.location.search)
-    const raw = params.get('month')
+    const url = new URL(window.location.href)
+    const pathPanel = panelFromPath(url.pathname)
+
     if (!calendarUrlSeen.current) {
       calendarUrlSeen.current = true
-      if (raw) setPanel('calendar')
+      const raw = url.searchParams.get('month')
+      if (!pathPanel && raw) {
+        setPanel('calendar')
+        url.pathname = '/office/calendar'
+        window.history.replaceState(null, '', url.toString())
+        return
+      }
+      if (pathPanel && panel !== pathPanel) setPanel(pathPanel)
       return
     }
 
-    const url = new URL(window.location.href)
-    if (panel === 'calendar') {
-      if (url.searchParams.get('month') === calendarMonth) return
-      url.searchParams.set('month', calendarMonth)
-    } else {
-      if (!url.searchParams.has('month')) return
-      url.searchParams.delete('month')
+    const path = panel && PANEL_PATHS[panel] ? PANEL_PATHS[panel] : '/office'
+    const pathChanged = url.pathname !== path
+    const month = panel === 'calendar' ? calendarMonth : null
+    const currentMonth = url.searchParams.get('month')
+    if (month) url.searchParams.set('month', month)
+    else url.searchParams.delete('month')
+
+    if (pathChanged) {
+      window.history.pushState({ panel }, '', url.toString())
+    } else if (currentMonth !== month) {
+      window.history.replaceState(null, '', url.toString())
     }
-    window.history.replaceState(null, '', url.toString())
   }, [panel, calendarMonth])
+
+  /** Back and forward move between panels, not just between pages. */
+  useEffect(() => {
+    const onPop = () => {
+      const url = new URL(window.location.href)
+      const next = panelFromPath(url.pathname)
+      setPanel(next)
+      setProfileId(null)
+      setSideOpen(false)
+      if (next === 'calendar') {
+        const raw = url.searchParams.get('month')
+        if (raw) setCalendarMonth(readMonth(raw))
+      }
+    }
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+
+  /** The viewer's own clock. The calendar and every draft row use it. */
+  useEffect(() => {
+    let zone = 'UTC'
+    try {
+      zone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+    } catch {
+      zone = 'UTC'
+    }
+    setTimeZone(zone)
+
+    const params = new URLSearchParams(window.location.search)
+    if (!params.get('month')) {
+      const localMonth = monthKeyOfDate(new Date(), zone)
+      if (localMonth !== calendarMonth) {
+        setCalendarMonth(localMonth)
+        void loadMonth(localMonth)
+      }
+    }
+  }, [])
 
   /** A second brand: name first, brief later if the owner wants. */
   function openNewBrand() {
@@ -1046,6 +1156,7 @@ export function Office({ data }: { data: OfficeData }) {
     setOpenDraft(id)
     setEditingDraft(null)
     setCopied(false)
+    setConfirmDeleteDraft(null)
   }
 
   /** The one meaning of approve: the owner read it and said yes. */
@@ -1074,6 +1185,24 @@ export function Office({ data }: { data: OfficeData }) {
           : item,
       ),
     )
+  }
+
+  async function deleteDraft(draft: DraftData) {
+    if (busy) return
+    setBusy(`draft-delete-${draft.id}`)
+    setError('')
+    const result = await call({ type: 'draft-delete', draftId: draft.id })
+    setBusy(null)
+    if (!result.ok) {
+      setError(result.error ?? 'That draft was not deleted.')
+      return
+    }
+    setDrafts((prev) => prev.filter((item) => item.id !== draft.id))
+    setCalendarRows((prev) => prev.filter((item) => item.id !== draft.id))
+    setCalendarTotal((count) => Math.max(0, count - 1))
+    setOpenDraft(null)
+    setEditingDraft(null)
+    setConfirmDeleteDraft(null)
   }
 
   async function saveDraftBody(draft: DraftData) {
@@ -1271,14 +1400,16 @@ export function Office({ data }: { data: OfficeData }) {
     router.refresh()
   }
 
-  const calendarItems = calendarDrafts(calendarRows as unknown as CalendarDraft[], calendarMonth, null)
+  const viewerZone = timeZone ?? 'UTC'
+  const calendarItems = calendarDrafts(calendarRows as unknown as CalendarDraft[], calendarMonth, null, viewerZone)
   const calendarCounts = monthCounts(calendarItems)
-  const calendarGroups = calendarByDay(calendarRows as unknown as CalendarDraft[], calendarMonth, null)
+  const calendarGroups = calendarByDay(calendarRows as unknown as CalendarDraft[], calendarMonth, null, viewerZone)
   // The grid also draws the days outside the month, so it groups every row.
-  const calendarGridGroups = draftsByDay(calendarRows as unknown as CalendarDraft[], null)
+  const calendarGridGroups = draftsByDay(calendarRows as unknown as CalendarDraft[], null, viewerZone)
   const calendarDays = monthGrid(calendarMonth)
-  const calendarToday = new Date().toISOString().slice(0, 10)
+  const calendarToday = dayKeyOfDate(new Date(), viewerZone)
   const calendarDayItems = calendarDayKey ? calendarGroups[calendarDayKey] ?? [] : []
+  const firstRun = jobs.length === 0 && drafts.length === 0 && calendarTotal === 0
 
   const title =
     panel === 'brand'
@@ -1474,7 +1605,10 @@ export function Office({ data }: { data: OfficeData }) {
           onOpenBrand={openBrand}
           brands={brandList.map((row) => ({ id: row.id, name: row.name, current: row.current }))}
           archivedBrands={archivedList.map((row) => ({ id: row.id, name: row.name }))}
-          currentBrand={brand?.name || 'No brand'}
+          currentBrand={brand?.name ?? ''}
+          firstRun={firstRun}
+          hasBrand={Boolean(brand)}
+          starter={starter}
           brandError={brandError}
           onSelectBrand={(id) => void pickBrand(id)}
           onNewBrand={openNewBrand}
@@ -1884,6 +2018,7 @@ export function Office({ data }: { data: OfficeData }) {
                       setOpenDraft(null)
                       setEditingDraft(null)
                       setCopied(false)
+                      setConfirmDeleteDraft(null)
                     }}
                   >
                     Back to drafts
@@ -1914,7 +2049,11 @@ export function Office({ data }: { data: OfficeData }) {
                       onClick={() => void setDraftStatus(openDraftRow, 'approved')}
                       disabled={openDraftRow.status === 'approved' || busy === `draft-${openDraftRow.id}`}
                     >
-                      {openDraftRow.status === 'approved' ? 'Approved' : 'Approve'}
+                      {openDraftRow.status === 'approved'
+                        ? 'Approved'
+                        : busy === `draft-${openDraftRow.id}`
+                          ? 'Approving…'
+                          : 'Approve'}
                     </button>
                     <button
                       className="hq__mini hq__mini--ghost"
@@ -1940,7 +2079,32 @@ export function Office({ data }: { data: OfficeData }) {
                         Download .csv
                       </button>
                     ) : null}
+                    <button
+                      className="hq__mini hq__mini--ghost"
+                      onClick={() => setConfirmDeleteDraft(openDraftRow.id)}
+                      disabled={busy === `draft-delete-${openDraftRow.id}`}
+                    >
+                      Delete
+                    </button>
                   </div>
+
+                  {confirmDeleteDraft === openDraftRow.id && (
+                    <div className="hq__confirm" role="alert">
+                      <p className="hq__draft-note">Delete this draft? This cannot be undone.</p>
+                      <div className="hq__card-actions hq__job-actions">
+                        <button
+                          className="hq__mini"
+                          onClick={() => void deleteDraft(openDraftRow)}
+                          disabled={busy === `draft-delete-${openDraftRow.id}`}
+                        >
+                          {busy === `draft-delete-${openDraftRow.id}` ? 'Deleting…' : 'Delete draft'}
+                        </button>
+                        <button className="hq__mini hq__mini--ghost" onClick={() => setConfirmDeleteDraft(null)}>
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   {editingDraft === openDraftRow.id ? (
                     <div className="hq__edit">
@@ -2001,12 +2165,19 @@ export function Office({ data }: { data: OfficeData }) {
                   {draftList.length === 0 ? (
                     <>
                       <p className="hq__muted">
-                        {drafts.length === 0
-                          ? 'No drafts yet. A job run writes one here, and you can ask the CMO to save a reply.'
-                          : 'Nothing in this filter.'}
+                        {drafts.length === 0 ? 'No drafts yet.' : 'Nothing in this filter.'}
                       </p>
-                      {drafts.length === 0 && (
-                        <p className="hq__job-example">Try “save that as a draft”.</p>
+                      {drafts.length === 0 ? (
+                        <button
+                          className="hq__mini"
+                          onClick={() => startAsk('Write a launch email and save it as a draft.')}
+                        >
+                          Ask for a draft
+                        </button>
+                      ) : (
+                        <button className="hq__mini hq__mini--ghost" onClick={() => setDraftFilter('all')}>
+                          Show all drafts
+                        </button>
                       )}
                     </>
                   ) : (
@@ -2019,6 +2190,7 @@ export function Office({ data }: { data: OfficeData }) {
                               setOpenDraft(draft.id)
                               setEditingDraft(null)
                               setCopied(false)
+                              setConfirmDeleteDraft(null)
                             }}
                           >
                             <span className="hq__job-name">{draft.title}</span>
@@ -2106,16 +2278,26 @@ export function Office({ data }: { data: OfficeData }) {
                     </>
                   )}
                 </>
+              ) : calendarBusy || timeZone === null ? (
+                <div className="hq__cal-empty" aria-busy="true">
+                  <p className="hq__cal-empty-line">Loading the month…</p>
+                  <p className="hq__cal-empty-note">Reading your drafts in your own time zone.</p>
+                </div>
               ) : calendarCounts.total === 0 ? (
                 <div className="hq__cal-empty">
                   <p className="hq__cal-empty-line">Nothing planned this month yet.</p>
-                  <p className="hq__cal-empty-note">A job with a schedule fills this.</p>
+                  <button
+                    className="hq__mini"
+                    onClick={() => startAsk('Write a launch email and save it as a draft.')}
+                  >
+                    Ask for a draft
+                  </button>
                 </div>
               ) : (
                 <>
                   <p className="hq__cal-count">{calendarLine(calendarCounts)}</p>
-                  {calendarTotal > 80 && (
-                    <p className="hq__draft-note">Showing the first 80 of {calendarTotal}.</p>
+                  {calendarRows.length >= 80 && (
+                    <p className="hq__draft-note">Showing the first 80 drafts in this view.</p>
                   )}
                   <div className="hq__cal-head">
                     {WEEKDAYS.map((day) => (
@@ -2231,14 +2413,18 @@ export function Office({ data }: { data: OfficeData }) {
                       onClick={() => void setJobStatus(openJobRow, openJobRow.status === 'active' ? 'paused' : 'active')}
                       disabled={busy === `job-${openJobRow.id}`}
                     >
-                      {openJobRow.status === 'active' ? 'Pause' : 'Resume'}
+                      {busy === `job-${openJobRow.id}`
+                        ? 'Saving…'
+                        : openJobRow.status === 'active'
+                          ? 'Pause'
+                          : 'Resume'}
                     </button>
                     <button
                       className="hq__mini hq__mini--ghost"
                       onClick={() => void deleteJob(openJobRow)}
                       disabled={busy === `job-delete-${openJobRow.id}`}
                     >
-                      Delete
+                      {busy === `job-delete-${openJobRow.id}` ? 'Deleting…' : 'Delete'}
                     </button>
                   </div>
 
@@ -2301,9 +2487,12 @@ export function Office({ data }: { data: OfficeData }) {
               ) : jobs.length === 0 ? (
                 <>
                   <p className="hq__muted">No jobs yet.</p>
-                  <p className="hq__job-example">
-                    Try “write three Substack notes every day at 9, 13 and 17”.
-                  </p>
+                  <button
+                    className="hq__mini"
+                    onClick={() => startAsk('Write one short LinkedIn post every day at 9am.')}
+                  >
+                    Ask for a schedule
+                  </button>
                 </>
               ) : (
                 <>
@@ -2332,7 +2521,7 @@ export function Office({ data }: { data: OfficeData }) {
                           onClick={() => void setJobStatus(job, job.status === 'active' ? 'paused' : 'active')}
                           disabled={busy === `job-${job.id}`}
                         >
-                          {job.status === 'active' ? 'Pause' : 'Resume'}
+                          {busy === `job-${job.id}` ? 'Saving…' : job.status === 'active' ? 'Pause' : 'Resume'}
                         </button>
                       </article>
                     ))}

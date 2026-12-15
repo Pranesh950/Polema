@@ -39,7 +39,8 @@ export function AuthForm({ mode, onSwitch }: { mode: AuthMode; onSwitch: (mode: 
         return
       }
 
-      router.replace('/office')
+      const next = new URLSearchParams(window.location.search).get('next')
+      router.replace(next && next.startsWith('/office') ? next : '/office')
       router.refresh()
     } catch {
       setError('The office is unreachable right now. Try again in a moment.')

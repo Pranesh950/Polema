@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { after } from 'next/server'
 import { currentUser } from '@/lib/auth'
 import { db, ensureSchema, hasDb } from '@/lib/db'
@@ -11,7 +11,9 @@ import { readMonth } from '@/lib/calendar'
 import { tickOnUse } from '@/lib/tick'
 import { toolStatus } from '@/lib/web'
 import type { ConversationData, DraftData, JobData, OfficeData } from '@/lib/types'
-import { Office } from './Office'
+import { Office, type Panel } from '../Office'
+
+const PANELS = ['jobs', 'drafts', 'calendar', 'connections', 'brand'] as const
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Your office — Polema' }
@@ -35,17 +37,27 @@ function SetupNeeded() {
 }
 
 export default async function OfficePage({
+  params: routeParams,
   searchParams,
 }: {
+  params: Promise<{ panel?: string[] }>
   searchParams: Promise<Record<string, string | string[] | undefined>>
 }) {
   if (!hasDb()) return <SetupNeeded />
+
+  const segments = (await routeParams).panel
+  const segment = segments?.[0]
+  if (segment && !(PANELS as readonly string[]).includes(segment)) notFound()
+  const initialPanel = (segment as Panel | undefined) ?? null
 
   const params = await searchParams
   const month = readMonth(typeof params.month === 'string' ? params.month : null)
 
   const me = await currentUser()
-  if (!me) redirect('/?auth=login')
+  if (!me) {
+    const next = `/office${segment ? `/${segment}` : ''}`
+    redirect(`/?auth=login&next=${encodeURIComponent(next)}`)
+  }
 
   const sql = db()
   await ensureSchema()
@@ -164,5 +176,5 @@ export default async function OfficePage({
     decor,
   }
 
-  return <Office data={data} />
+  return <Office data={data} initialPanel={initialPanel} />
 }

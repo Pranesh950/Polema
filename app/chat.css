@@ -2485,11 +2485,26 @@
 }
 
 .oc__brand-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin: 6px 2px 0;
   color: var(--faint);
   font-family: var(--ui);
   font-size: 11px;
   line-height: 1.4;
+}
+
+.oc__brand-line-action {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
 }
 
 /* ---------- calendar: a month grid, one hairline, flat items ---------- */
@@ -2735,7 +2750,7 @@
   font-size: 11px;
 }
 
-/* A phone keeps the month: dates and squares, no item text. */
+/* A phone keeps the month and a short title, so a square is not a mystery. */
 @media (max-width: 560px) {
   .hq__cal-cell {
     min-height: 56px;
@@ -2744,12 +2759,27 @@
   }
 
   .hq__cal-item {
+    align-items: flex-start;
     gap: 2px;
   }
 
-  .hq__cal-item .hq__cal-ch,
-  .hq__cal-item .hq__cal-title {
+  .hq__cal-item .hq__cal-ch {
     display: none;
+  }
+
+  .hq__cal-item .hq__cal-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+    font-size: 8.5px;
+    line-height: 1.15;
+    overflow-wrap: anywhere;
+  }
+
+  .hq__cal-sq {
+    margin-top: 2px;
   }
 
   .hq__cal-head span {
@@ -2802,4 +2832,143 @@
   font-family: var(--ui);
   font-size: 11px;
   line-height: 1.4;
+}
+
+/* ---------- polish: focus, press, loading, long text ---------- */
+
+.oc button:focus-visible,
+.oc a:focus-visible,
+.oc input:focus-visible,
+.oc textarea:focus-visible,
+.oc [role='button']:focus-visible {
+  outline: 2px solid var(--lime);
+  outline-offset: 2px;
+}
+
+.oc button:not(:disabled):active,
+.oc a:active {
+  opacity: 0.78;
+}
+
+.oc__send:disabled {
+  background: var(--wash);
+  color: var(--faint);
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.oc__chip:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.oc__action {
+  align-self: flex-start;
+  margin-top: 10px;
+  padding: 7px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--lime);
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.3;
+  cursor: pointer;
+  transition: filter 140ms ease-out;
+}
+
+.oc__action:hover {
+  filter: brightness(0.96);
+}
+
+.oc__start {
+  margin: 0 0 22px;
+}
+
+.oc__start-title {
+  margin: 0 0 8px;
+  color: var(--faint);
+  font-family: var(--ui);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.oc__start-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+
+.oc__start-num {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--wash);
+  color: var(--muted);
+  font-family: var(--ui);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.oc__start-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.oc__start-row .oc__chip {
+  flex: none;
+}
+
+.oc__thread,
+.oc__hero,
+.hq__panel-body {
+  scrollbar-gutter: stable;
+}
+
+.oc__text,
+.oc__bubble,
+.hq__job-title,
+.hq__paper-body,
+.hq__draft-note,
+.hq__muted,
+.hq__cal-title,
+.hq__job-name,
+.hq__job-meta,
+.hq__run-line {
+  overflow-wrap: anywhere;
+}
+
+.hq__job-meta,
+.hq__cal-count,
+.oc__doc-date,
+.hq__run-when {
+  font-variant-numeric: tabular-nums;
+}
+
+.hq__confirm {
+  margin: 8px 0 2px;
+}
+
+@media (max-width: 720px) {
+  .oc__start-row {
+    flex-wrap: wrap;
+  }
+
+  .oc__start-text {
+    flex-basis: calc(100% - 28px);
+  }
+
+  .oc__start-row .oc__chip {
+    margin-left: 28px;
+  }
 }

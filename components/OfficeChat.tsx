@@ -6,7 +6,12 @@ import { Rich } from '@/components/Rich'
 import { channelLabel } from '@/lib/drafts'
 import { talkingAs } from '@/lib/brands'
 
-type ChatMsg = { id: string; author: 'you' | 'agent'; body: string }
+type ChatMsg = {
+  id: string
+  author: 'you' | 'agent'
+  body: string
+  action?: { type: 'brand'; label: string }
+}
 type Conversation = { id: string; title: string; updatedAt: string }
 type Doc = { id: string; title: string; kind: string; createdAt: string }
 
@@ -42,6 +47,9 @@ type Props = {
   brands: { id: string; name: string; current: boolean }[]
   archivedBrands: { id: string; name: string }[]
   currentBrand: string
+  firstRun: boolean
+  hasBrand: boolean
+  starter: { text: string; nonce: number } | null
   brandError?: string
   onSelectBrand: (id: string) => void
   onNewBrand: () => void
@@ -203,7 +211,7 @@ function day(iso: string): string {
   const now = new Date()
   const same = date.toDateString() === now.toDateString()
   if (same) return 'Today'
-  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+  return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
 function groupMessages(messages: ChatMsg[]): Array<{ author: 'you' | 'agent'; items: ChatMsg[] }> {
@@ -255,6 +263,9 @@ export function OfficeChat({
   brands,
   archivedBrands,
   currentBrand,
+  firstRun,
+  hasBrand,
+  starter,
   brandError,
   onSelectBrand,
   onNewBrand,
@@ -280,6 +291,26 @@ export function OfficeChat({
   const file = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => setHello(greetingWord()), [])
+
+  // A guided start or an empty state fills the composer, never sends for you.
+  useEffect(() => {
+    if (!starter) return
+    setDraft(starter.text)
+    area.current?.focus()
+  }, [starter?.nonce])
+
+  // Escape closes the phone drawer and the small menus before anything else.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      setDrawer(false)
+      setSearchOpen(false)
+      setBrandOpen(false)
+      setConfirmBrand(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   const groups = useMemo(() => groupMessages(messages), [messages])
   const threadMode = messages.length > 0 || busy
@@ -414,8 +445,43 @@ export function OfficeChat({
         </div>
       </div>
     </form>
-    <p className="oc__brand-line">{talkingAs(currentBrand)}</p>
+    <p className="oc__brand-line">
+      {talkingAs(currentBrand)}
+      {!hasBrand && (
+        <button type="button" className="oc__brand-line-action" onClick={onOpenBrand}>
+          Set up brand
+        </button>
+      )}
+    </p>
     </>
+  )
+
+  const guidedStart = (
+    <div className="oc__start">
+      <p className="oc__start-title">Start here</p>
+      <div className="oc__start-row">
+        <span className="oc__start-num" aria-hidden="true">1</span>
+        <span className="oc__start-text">
+          {hasBrand ? 'Your brand is set. Edit it any time.' : 'Set your brand so the writing sounds like you.'}
+        </span>
+        <button type="button" className="oc__chip" onClick={onOpenBrand}>
+          {hasBrand ? 'Edit brand' : 'Set up brand'}
+        </button>
+      </div>
+      <div className="oc__start-row">
+        <span className="oc__start-num" aria-hidden="true">2</span>
+        <span className="oc__start-text">Try one ask. The CMO writes a draft you can edit.</span>
+        <button
+          type="button"
+          className="oc__chip"
+          onClick={() => suggest('Write a launch email for our first customers and save it as a draft.')}
+          disabled={!hasBrand}
+          title={hasBrand ? undefined : 'Set your brand first'}
+        >
+          Use this ask
+        </button>
+      </div>
+    </div>
   )
 
   const metaRow = (
@@ -472,14 +538,18 @@ export function OfficeChat({
               type="button"
               className={['oc__row', 'oc__brand-toggle', brandOpen ? 'is-open' : ''].join(' ').trim()}
               onClick={() => {
+                if (!brands.length) {
+                  onOpenBrand()
+                  return
+                }
                 setBrandOpen((open) => !open)
                 setConfirmBrand(null)
               }}
-              aria-expanded={brandOpen}
-              aria-label={`Brand: ${currentBrand}`}
+              aria-expanded={brands.length ? brandOpen : undefined}
+              aria-label={`Brand: ${currentBrand || 'No brand yet — set one up'}`}
             >
               <IconBrand />
-              <span className="oc__brand-name">{currentBrand}</span>
+              <span className="oc__brand-name">{currentBrand || 'No brand yet — set one up'}</span>
               <IconChevron />
             </button>
 
@@ -487,7 +557,18 @@ export function OfficeChat({
 
             {brandOpen && (
               <div className="oc__brand-list">
-                {brands.length === 0 && <p className="oc__brand-empty">No brands yet.</p>}
+                {brands.length === 0 && (
+                  <button
+                    type="button"
+                    className="oc__row oc__brand-new"
+                    onClick={() => {
+                      setBrandOpen(false)
+                      onOpenBrand()
+                    }}
+                  >
+                    <IconPlus /> Set up a brand
+                  </button>
+                )}
                 {brands.map((brand) => (
                   <div className="oc__brand-row" key={brand.id}>
                     {confirmBrand === brand.id ? (
@@ -541,16 +622,18 @@ export function OfficeChat({
                   </div>
                 ))}
 
-                <button
-                  type="button"
-                  className="oc__row oc__brand-new"
-                  onClick={() => {
-                    setBrandOpen(false)
-                    onNewBrand()
-                  }}
-                >
-                  <IconPlus /> New brand
-                </button>
+                {brands.length > 0 && (
+                  <button
+                    type="button"
+                    className="oc__row oc__brand-new"
+                    onClick={() => {
+                      setBrandOpen(false)
+                      onNewBrand()
+                    }}
+                  >
+                    <IconPlus /> New brand
+                  </button>
+                )}
 
                 <button
                   type="button"
@@ -688,6 +771,8 @@ export function OfficeChat({
                 export. Polema does not connect to other apps or post for you yet.
               </p>
 
+              {firstRun && guidedStart}
+
               {composer}
               {metaRow}
               <div className="oc__chips">
@@ -784,6 +869,11 @@ export function OfficeChat({
                             text={message.body}
                             onRetry={onRetry ? () => onRetry(group.items[0].body) : undefined}
                           />
+                          {message.action?.type === 'brand' ? (
+                            <button type="button" className="oc__action" onClick={onOpenBrand}>
+                              {message.action.label}
+                            </button>
+                          ) : null}
                           {jobCards?.[message.id]?.length ? (
                             <div className="oc__jobcards">
                               {jobCards[message.id].map((job) => (
@@ -817,6 +907,8 @@ export function OfficeChat({
                   </div>
                 ))}
 
+                {firstRun && messages.length <= 1 && guidedStart}
+
                 {busy && (
                   <div className="oc__turn oc__turn--agent">
                     <p className="oc__who">
@@ -824,10 +916,10 @@ export function OfficeChat({
                     </p>
                     <p className="oc__working">
                       <i aria-hidden="true" />
-                      Working on your brief
+                      Reading your brief and writing…
                     </p>
                     <p className="sr-only" role="status" aria-live="polite">
-                      Working on your brief
+                      Reading your brief and writing
                     </p>
                   </div>
                 )}
