@@ -1,12 +1,26 @@
 import type { Metadata, Viewport } from 'next'
 import { Source_Serif_4 } from 'next/font/google'
+import { SITE_DESCRIPTION, SITE_NAME, SITE_TITLE, SITE_URL } from '@/lib/site'
 import './globals.css'
 import './chat.css'
 
 export const metadata: Metadata = {
-  title: 'Polema: a marketing team you talk to',
-  description:
-    'A CMO answers your messages and nine specialist desks write plans and drafts in your brand voice. Review, edit and export them from your office.',
+  metadataBase: new URL(SITE_URL),
+  applicationName: SITE_NAME,
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: '/',
+    siteName: SITE_NAME,
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
 }
 
 export const viewport: Viewport = {

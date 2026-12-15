@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { AuthPanelProvider, AuthTrigger } from '@/components/AuthPanel'
@@ -12,8 +13,34 @@ import { NetworkScene, TeamScene } from '@/components/ProductScenes'
 import { VeraChat } from '@/components/VeraChat'
 import { currentUser } from '@/lib/auth'
 import { ROLES } from '@/lib/roles'
+import { SITE_DESCRIPTION, SITE_NAME, SITE_URL } from '@/lib/site'
 
 export const dynamic = 'force-dynamic'
+export const metadata: Metadata = {
+  alternates: { canonical: '/' },
+}
+
+const jsonLd = {
+  '@context': 'https://schema.org',
+  '@graph': [
+    {
+      '@type': 'Organization',
+      '@id': `${SITE_URL}/#organization`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      logo: `${SITE_URL}/icon.svg`,
+      description: SITE_DESCRIPTION,
+    },
+    {
+      '@type': 'WebSite',
+      '@id': `${SITE_URL}/#website`,
+      name: SITE_NAME,
+      url: SITE_URL,
+      publisher: { '@id': `${SITE_URL}/#organization` },
+      description: SITE_DESCRIPTION,
+    },
+  ],
+}
 
 const DESKS = [{ sprite: 4 }, { sprite: 1 }, { sprite: 2 }, { sprite: 3 }]
 
@@ -37,6 +64,10 @@ export default async function Home({
 
   return (
     <AuthPanelProvider initialMode={initialAuth}>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, '\\u003c') }}
+      />
       <div className="home">
         <header className="home__nav">
           <div className="home__nav-inner">

@@ -16,7 +16,10 @@ import { Office, type Panel } from '../Office'
 const PANELS = ['jobs', 'drafts', 'calendar', 'connections', 'brand'] as const
 
 export const dynamic = 'force-dynamic'
-export const metadata = { title: 'Your office — Polema' }
+export const metadata = {
+  title: 'Your office — Polema',
+  alternates: { canonical: '/office' },
+}
 
 function SetupNeeded() {
   return (

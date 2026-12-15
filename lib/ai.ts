@@ -93,7 +93,7 @@ function allConfigs(): AiConfig[] {
   const baseURL = process.env.OPENROUTER_BASE_URL?.trim() || 'https://openrouter.ai/api/v1'
   const model = process.env.OPENROUTER_MODEL?.trim() || DEFAULT_OPENROUTER_MODEL
   const headers = {
-    'HTTP-Referer': process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://startupwiki.tech',
+    'HTTP-Referer': process.env.NEXT_PUBLIC_SITE_URL?.trim() || 'https://polema.studio',
     'X-Title': 'Polema',
   }
 

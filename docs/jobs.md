@@ -45,7 +45,7 @@ never shows the value again, so keep it somewhere safe.
 ## Check it
 
 ```bash
-curl -s -H "Authorization: Bearer $CRON_SECRET" https://startupwiki.tech/api/cron/tick
+curl -s -H "Authorization: Bearer $CRON_SECRET" https://polema.studio/api/cron/tick
 ```
 
 The JSON says what the tick did:

@@ -2,11 +2,27 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { AuthPanelProvider, AuthTrigger } from '@/components/AuthPanel'
 import { NetworkForm } from '@/components/NetworkForm'
+import { SITE_NAME } from '@/lib/site'
+
+const NETWORK_DESCRIPTION =
+  'Our AI agents make marketing for businesses and give creators paid work. The network is in beta and opens later.'
 
 export const metadata: Metadata = {
   title: 'The ad network · Polema',
-  description:
-    'Our AI agents make marketing for businesses and give creators paid work. The network is in beta and opens later.',
+  description: NETWORK_DESCRIPTION,
+  alternates: { canonical: '/network' },
+  openGraph: {
+    title: 'The ad network · Polema',
+    description: NETWORK_DESCRIPTION,
+    url: '/network',
+    siteName: SITE_NAME,
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'The ad network · Polema',
+    description: NETWORK_DESCRIPTION,
+  },
 }
 
 export default function NetworkPage() {
