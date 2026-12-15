@@ -159,7 +159,8 @@ export function draftFileName(title: string, channel: DraftChannel, ext: 'md' | 
       .replace(/[^a-z0-9]+/g, '-')
       .replace(/^-+|-+$/g, '')
       .slice(0, 60) || 'draft'
-  return `${slug}-${channel}-${at.toISOString().slice(0, 10)}.${ext}`
+  const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
+  return `${slug}-${channel}-${day}.${ext}`
 }
 
 function csvCell(value: string): string {

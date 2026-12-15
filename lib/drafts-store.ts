@@ -137,6 +137,8 @@ export function draftToolkit(sql: Sql, userId: string, brandId: string): DraftTo
         title: cleanTitle,
         body: cleanBody,
         channel: cleanChannel,
+        // A chat draft gets today's slot so it shows on the calendar and can be moved.
+        plannedAt: new Date(),
         brandName: brand?.name?.trim() || null,
         brandSnapshot: brandBlock(brand, cleanChannel) || null,
       })
