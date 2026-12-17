@@ -1786,6 +1786,13 @@
   cursor: default;
 }
 
+.hq__composio-link {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  text-decoration: none;
+}
+
 .hq__tool {
   padding: 2px 9px;
   border: 1px solid var(--line);

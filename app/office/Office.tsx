@@ -8,6 +8,7 @@ import { OfficeChat } from '@/components/OfficeChat'
 import { RunTrace } from '@/components/RunTrace'
 import type { LiveWork, TeamAgent } from '@/components/RunProgress'
 import { OfficeRadio } from '@/components/OfficeRadio'
+import { ComposioConnections } from '@/components/ComposioConnections'
 import { Onboarding } from '@/components/Onboarding'
 import { PixelOffice, SPOTS } from '@/components/PixelOffice'
 import { Rich } from '@/components/Rich'
@@ -2146,10 +2147,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
 
           {panel === 'connections' && (
             <div className="hq__panel-body">
-              <p className="hq__muted">
-                Polema does not connect to other apps yet. Nothing is sent to Substack, LinkedIn, X,
-                Instagram or email, and there is no sign-in for those apps here.
-              </p>
+              <ComposioConnections />
               <p className="hq__label">What works today</p>
               <p className="hq__muted">
                 Your CMO and the desks write plans and drafts in your brand voice. Jobs run on a
@@ -2157,7 +2155,8 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
               </p>
               <p className="hq__label">Not live yet</p>
               <p className="hq__muted">
-                Connecting outside apps, automatic posting and live analytics. Copy a draft or
+                Automatic posting, live analytics and direct publishing to Substack, LinkedIn, X or
+                Instagram. Email sending only works when SMTP is configured. Copy a draft or
                 download it, then post it yourself.
               </p>
             </div>
