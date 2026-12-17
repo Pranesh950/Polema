@@ -644,7 +644,9 @@
 
 .oc__turn--you {
   display: flex;
-  justify-content: flex-end;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
 }
 
 /* The answer starts 16 px under the question it answers. */
@@ -657,11 +659,14 @@
   flex-direction: column;
   align-items: flex-end;
   gap: 4px;
-  max-width: 100%;
+  max-width: 80%;
+  min-width: 0;
 }
 
 .oc__bubble {
-  max-width: 80%;
+  width: fit-content;
+  max-width: 100%;
+  min-width: 0;
   padding: 12px;
   border-radius: 10px;
   background: var(--peach-deep);
@@ -1001,6 +1006,87 @@
   margin: 0 auto;
 }
 
+/* ---------- queued prompts: rows above the composer ---------- */
+
+.oc__queue {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.oc__queue-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 3px 4px 3px 6px;
+  border-radius: 10px;
+  background: var(--wash);
+  color: var(--ink);
+  transition: background 140ms ease-out, opacity 140ms ease-out;
+}
+
+.oc__queue-row:hover {
+  background: var(--wash-2);
+}
+
+.oc__queue-row.is-dragging {
+  opacity: 0.5;
+}
+
+.oc__queue-handle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 26px;
+  color: var(--faint);
+  cursor: grab;
+}
+
+.oc__queue-handle:active {
+  cursor: grabbing;
+}
+
+.oc__queue-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oc__queue-acts {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.oc__queue-act {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background 140ms ease-out, color 140ms ease-out;
+}
+
+.oc__queue-act:hover {
+  background: var(--wash-2);
+  color: var(--ink);
+}
+
 .oc__note {
   margin: 10px 0 0;
   color: var(--faint);
@@ -1083,8 +1169,12 @@
     bottom: 186px;
   }
 
-  .oc__bubble {
+  .oc__mine {
     max-width: 88%;
+  }
+
+  .oc__bubble {
+    max-width: 100%;
   }
 
   .oc__artifacts {
@@ -1103,8 +1193,10 @@
   .oc__tool,
   .oc__send,
   .oc__icon,
-  .oc__composer,
-  .oc__start-action,
+      .oc__composer,
+    .oc__queue-row,
+    .oc__queue-act,
+    .oc__start-action,
   .oc__action,
   .oc__run-chev,
   .oc__doc,

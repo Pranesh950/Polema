@@ -21,6 +21,9 @@ type Props = {
   conversations: Conversation[]
   activeId: string | null
   busy: boolean
+  queued: { id: string; text: string }[]
+  onRemoveQueued: (id: string) => void
+  onReorderQueued: (fromId: string, toId: string) => void
   failedIds: string[]
   error: string | null
   documents: Doc[]
@@ -109,6 +112,36 @@ function IconStop() {
   )
 }
 
+function IconGrip() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true">
+      {[7, 12, 17].map((y) => (
+        <g key={y} fill="currentColor">
+          <circle cx="9" cy={y} r="1.2" />
+          <circle cx="15" cy={y} r="1.2" />
+        </g>
+      ))}
+    </svg>
+  )
+}
+
+function IconPencil() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" {...S} aria-hidden="true">
+      <path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3z" />
+      <path d="M13.5 6.5l3 3" />
+    </svg>
+  )
+}
+
+function IconTrash() {
+  return (
+    <svg viewBox="0 0 24 24" width="14" height="14" {...S} aria-hidden="true">
+      <path d="M4 7h16M9 7V5h6v2M6 7l1 12h10l1-12M10 11v5M14 11v5" />
+    </svg>
+  )
+}
+
 function IconGear() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
@@ -158,6 +191,9 @@ export function OfficeChat({
   conversations,
   activeId,
   busy,
+  queued,
+  onRemoveQueued,
+  onReorderQueued,
   failedIds,
   error,
   documents,
@@ -188,6 +224,7 @@ export function OfficeChat({
   const [hello, setHello] = useState('Hello')
   const [jump, setJump] = useState(false)
   const [scrolled, setScrolled] = useState(false)
+  const [dragId, setDragId] = useState<string | null>(null)
 
   const area = useRef<HTMLTextAreaElement | null>(null)
   const scroll = useRef<HTMLDivElement | null>(null)
@@ -246,9 +283,15 @@ export function OfficeChat({
 
   function submit() {
     const value = draft.trim()
-    if (!value || busy) return
+    if (!value) return
     setDraft('')
     onSend(value)
+  }
+
+  function editQueued(item: { id: string; text: string }) {
+    setDraft(item.text)
+    onRemoveQueued(item.id)
+    window.requestAnimationFrame(() => area.current?.focus())
   }
 
   function suggest(text: string) {
@@ -297,7 +340,7 @@ export function OfficeChat({
         className="oc__input"
         rows={1}
         value={draft}
-        placeholder="What should the team do next?"
+        placeholder={busy ? 'Queue your next prompt...' : 'What should the team do next?'}
         onChange={(event) => {
           setDraft(event.target.value)
           fitInput()
@@ -309,23 +352,75 @@ export function OfficeChat({
           }
         }}
       />
-      {busy ? (
+      {busy && (
         <button type="button" className="oc__tool" onClick={onStop} aria-label="Stop the answer" title="Stop">
           <IconStop />
         </button>
-      ) : (
-        <button
-          type="submit"
-          className={draft.trim() ? 'oc__send oc__send--on' : 'oc__send'}
-          disabled={!draft.trim()}
-          aria-label="Send the message"
-          title="Send"
-        >
-          <IconSend />
-        </button>
       )}
+      <button
+        type="submit"
+        className={draft.trim() ? 'oc__send oc__send--on' : 'oc__send'}
+        disabled={!draft.trim()}
+        aria-label={busy ? 'Queue the message' : 'Send the message'}
+        title={busy ? 'Queue' : 'Send'}
+      >
+        <IconSend />
+      </button>
     </form>
   )
+
+  const queueList = queued.length ? (
+    <div className="oc__queue" role="list" aria-label="Queued prompts">
+      {queued.map((item) => (
+        <div
+          key={item.id}
+          className={`oc__queue-row${dragId === item.id ? ' is-dragging' : ''}`}
+          role="listitem"
+          onDragOver={(event) => event.preventDefault()}
+          onDrop={(event) => {
+            event.preventDefault()
+            if (dragId && dragId !== item.id) onReorderQueued(dragId, item.id)
+            setDragId(null)
+          }}
+        >
+          <span
+            className="oc__queue-handle"
+            draggable
+            onDragStart={(event) => {
+              setDragId(item.id)
+              event.dataTransfer.effectAllowed = 'move'
+            }}
+            onDragEnd={() => setDragId(null)}
+            title="Drag to reorder"
+            aria-hidden="true"
+          >
+            <IconGrip />
+          </span>
+          <span className="oc__queue-text">{item.text}</span>
+          <span className="oc__queue-acts">
+            <button
+              type="button"
+              className="oc__queue-act"
+              onClick={() => editQueued(item)}
+              aria-label="Edit queued prompt"
+              title="Edit"
+            >
+              <IconPencil />
+            </button>
+            <button
+              type="button"
+              className="oc__queue-act"
+              onClick={() => onRemoveQueued(item.id)}
+              aria-label="Remove queued prompt"
+              title="Remove"
+            >
+              <IconTrash />
+            </button>
+          </span>
+        </div>
+      ))}
+    </div>
+  ) : null
 
   const guidedStart = (
     <div className="oc__start">
@@ -453,6 +548,7 @@ export function OfficeChat({
 
               {firstRun && guidedStart}
 
+              {queueList}
               {composer}
               {metaRow}
               <div className="oc__chips">
@@ -630,6 +726,7 @@ export function OfficeChat({
 
             <div className="oc__dock">
               <div className="oc__dock-inner">
+                {queueList}
                 {composer}
                 {metaRow}
                 {uploading && (

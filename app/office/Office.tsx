@@ -85,6 +85,7 @@ type DraftCard = { id: string; title: string; channel: string }
 type DraftFilter = 'all' | 'draft' | 'approved'
 type View = 'office' | 'chat'
 type Handoff = { agentId: string; role: string; message: string; doc?: DocData }
+type QueuedPrompt = { id: string; text: string }
 type TrailStep = { key: string; label: string; detail?: string }
 type ReplyMeta = { ms: number | null; usedAi: boolean; trail: TrailStep[]; note: string | null }
 type AiCheck = {
@@ -368,6 +369,9 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
   const [chatError, setChatError] = useState('')
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>([])
+  const sendLock = useRef(false)
+  const queueSeq = useRef(0)
   const [starter, setStarter] = useState<{ text: string; nonce: number } | null>(null)
   const [timeZone, setTimeZone] = useState<string | null>(null)
   const [calendarBusy, setCalendarBusy] = useState(false)
@@ -514,9 +518,40 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
     setView('chat')
   }
 
+  function queuePrompt(raw: string) {
+    const value = raw.trim()
+    if (!cmo || !value) return
+    if (busy || sendLock.current) {
+      queueSeq.current += 1
+      setQueuedPrompts((prev) => [
+        ...prev,
+        { id: `queued-${Date.now()}-${queueSeq.current}`, text: value },
+      ])
+      return
+    }
+    void send(value)
+  }
+
+  function removeQueuedPrompt(id: string) {
+    setQueuedPrompts((prev) => prev.filter((item) => item.id !== id))
+  }
+
+  function reorderQueuedPrompt(fromId: string, toId: string) {
+    setQueuedPrompts((prev) => {
+      const from = prev.findIndex((item) => item.id === fromId)
+      const to = prev.findIndex((item) => item.id === toId)
+      if (from < 0 || to < 0 || from === to) return prev
+      const next = prev.slice()
+      const [moved] = next.splice(from, 1)
+      next.splice(to, 0, moved)
+      return next
+    })
+  }
+
   async function send(raw: string) {
     const value = raw.trim()
-    if (!cmo || !value || busy) return
+    if (!cmo || !value || sendLock.current) return
+    sendLock.current = true
     setChatError('')
     setFailed(null)
 
@@ -525,6 +560,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
       setBusy('new-chat')
       const created = await call({ type: 'new-chat', agentId: cmo.id })
       if (!created.ok) {
+        sendLock.current = false
         setBusy(null)
         setError(created.error ?? 'That chat could not start.')
         return
@@ -559,6 +595,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
       controller.signal,
     )
     stopRef.current = null
+    sendLock.current = false
     setBusy(null)
 
     if (!result.ok) {
@@ -654,6 +691,13 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
       setWorking([])
     }
   }
+
+  useEffect(() => {
+    if (busy || sendLock.current || !queuedPrompts.length || !cmo) return
+    const next = queuedPrompts[0]
+    setQueuedPrompts((prev) => prev.slice(1))
+    void send(next.text)
+  }, [busy, queuedPrompts, cmo])
 
   function stopChat() {
     stopRef.current?.abort()
@@ -1556,6 +1600,9 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
           conversations={cmoConversations}
           activeId={activeConversationId}
           busy={busy === 'chat'}
+          queued={queuedPrompts}
+          onRemoveQueued={removeQueuedPrompt}
+          onReorderQueued={reorderQueuedPrompt}
           failedIds={failed ? [failed.id] : []}
           error={chatError || null}
           documents={documents}
@@ -1576,7 +1623,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
               </article>
             ) : null
           }
-          onSend={send}
+          onSend={queuePrompt}
           onStop={stopChat}
           onRetry={retryChat}
           onNewChat={() => void newChat()}
