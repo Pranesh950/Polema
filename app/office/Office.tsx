@@ -212,7 +212,9 @@ async function callChat(
     }
     buffer += decoder.decode()
     if (buffer.trim()) take(buffer)
-    return final ?? { ok: false, error: 'The office did not return an answer.' }
+    if (final) return final
+    if (signal?.aborted) return { ok: false, aborted: true, error: 'Stopped.' }
+    return { ok: false, error: 'The office stopped before it finished. Try again.' }
   } catch {
     if (signal?.aborted) return { ok: false, aborted: true, error: 'Stopped.' }
     return { ok: false, error: 'The office is not reachable right now.' }
@@ -707,8 +709,14 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
     setLive(null)
 
     if (!result.ok) {
-      // The message stays in the thread, dimmed, with Retry beside it.
       setWorking([])
+      if (result.aborted) {
+        // A stop is not a failed send. Keep the message, but do not dim it.
+        setChatError('Stopped.')
+        return
+      }
+      // The message stays in the thread, dimmed, with Retry beside it.
+      setChatError(result.error ?? 'The message was not sent. Try again.')
       setFailed({ id: optimistic.id, text: value })
       return
     }

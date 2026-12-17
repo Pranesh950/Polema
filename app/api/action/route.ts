@@ -271,6 +271,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
           name: String(row.name),
         })),
         onProgress: (event) => emit(event),
+        budget: 35_000,
       })
       hedgeMs = Date.now() - startedAt
       return answer
