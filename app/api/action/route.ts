@@ -631,11 +631,6 @@ export async function POST(request: Request) {
       if (!body) {
         const why = aiEnabled() ? aiFailures() : []
         if (why.length) note = why.map((item) => `${item.provider}: ${item.message}`).join(' · ')
-        body = reply({
-          roleSlug: String(agent.role),
-          message,
-          company: me.company,
-        })
 
         const needed = String(agent.role) === 'cmo' ? suggestedRole(message) : null
         if (needed) {
@@ -664,7 +659,7 @@ export async function POST(request: Request) {
                 insert into messages (agent_id, author, body)
                 values (${String(specialist.id)}, 'agent', ${note})
               `
-              body += `\n\n_${String(agent.name)} is calling ${String(specialist.name)} in to pull ${playbook.title}._`
+              body = `I am handing this to ${String(specialist.name)}, our ${role.title}. ${String(specialist.name)} will pull ${playbook.title}.`
               handoff = { name: String(specialist.name), role: role.title, title: playbook.title }
               delegate = {
                 agentId: String(specialist.id),
@@ -681,8 +676,16 @@ export async function POST(request: Request) {
               }
             }
           } else if (role) {
-            body += `\n\n_This needs a ${role.title}, but that desk is not on the floor yet._`
+            body = `This needs a ${role.title}, but that desk is not on the floor yet.`
           }
+        }
+
+        if (!body) {
+          body = reply({
+            roleSlug: String(agent.role),
+            message,
+            company: me.company,
+          })
         }
       }
 
