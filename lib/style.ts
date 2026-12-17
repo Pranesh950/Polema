@@ -37,6 +37,7 @@ const META_INTRO_RE =
   /^(?:[-*]\s*)?(?:here(?:'s| is)|below is)\s+(?:my|the)\s+(?:reasoning|thought process|thinking|plan|analysis)\b/i
 const THINK_ASIDE_RE =
   /^(?:[-*]\s*)?(?:let me|let's|i (?:will|'ll|am going to|'m going to)|i should|i need to|first,?\s+i(?:'ll| will| need to| should))\s+(?:think|plan|reason|figure out|work through|break (?:this|it) down|analy[sz]e|review the (?:request|prompt|question)|check what (?:the user|they)|call (?:the )?[a-z_]+(?:\(| tool| function)|search the web for)\b/i
+const FORCED_NEXT_RE = /^(?:#{1,6}\s+|\*\*)?(?:next move|next moves|next 7 days)(?:\*\*)?\s*:?\s*$/i
 
 /**
  * Remove tool-plan lines and reasoning that some models add to a reply. The
@@ -44,7 +45,7 @@ const THINK_ASIDE_RE =
  */
 export function stripInternalNarration(text: string): string {
   const lines = text.replace(/\r/g, '').replace(THINK_BLOCK_RE, '').split('\n')
-  const kept = lines.filter((line) => {
+  const filtered = lines.filter((line) => {
     const trimmed = line.trim()
     if (!trimmed) return true
     if (TOOL_SCHEMA_RE.test(trimmed)) return false
@@ -56,5 +57,10 @@ export function stripInternalNarration(text: string): string {
     if (THINK_ASIDE_RE.test(trimmed)) return false
     return true
   })
+  // The old prompt forced a trailing "Next move" block. Cut it when it is an
+  // add-on after the answer; keep it when the user asked for next steps only.
+  const answerAt = filtered.findIndex((line) => line.trim())
+  const nextAt = filtered.findIndex((line, index) => index > answerAt && FORCED_NEXT_RE.test(line.trim()))
+  const kept = nextAt > answerAt ? filtered.slice(0, nextAt) : filtered
   return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
 }
