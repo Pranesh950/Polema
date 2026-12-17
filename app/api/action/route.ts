@@ -17,7 +17,7 @@ import { approveDraft, reopenDraft, type CreatedDraft, type DraftStatus } from '
 import { queueDraft } from '@/lib/publish/queue'
 import { publishStore } from '@/lib/publish/store'
 import { tickNow } from '@/lib/tick'
-import { restoreBrand, saveBrand } from '@/lib/brand'
+import { brandComplete, brandEmpty, restoreBrand, saveBrand } from '@/lib/brand'
 import { importBrandFromSite } from '@/lib/brand-import'
 import { loadBrandSlice } from '@/lib/office-brand'
 import { loadDraftsForRange, rescheduleDrafts } from '@/lib/drafts-store'
@@ -121,6 +121,11 @@ const MANAGE_JOBS_RE =
 /** A real writing ask. Without a brand, the CMO asks for one first. */
 const WORK_RE =
   /\b(write|draft|email|post|note|launch|copy|headline|landing page|ad|newsletter|sequence|script|blog|article|linkedin|substack)\b/i
+
+/** A friendly, optional brand hint shown after the owner has used the office a while. */
+const BRAND_NUDGE_TEXT =
+  'Tip: when you have a minute, add your brand name, audience and voice so future drafts sound more like you.'
+const BRAND_NUDGE_AFTER = 4
 
 export async function POST(request: Request) {
   let payload: Payload
@@ -333,9 +338,19 @@ export async function POST(request: Request) {
       const agent = agents[0]
       if (!agent) return bad('That desk is empty.', 404)
 
+      // Drafts and jobs need a brand row. If the owner has none, make a quiet
+      // default so writing never stops at a brand setup gate.
+      const useJobRuntime = JOBS_RE.test(message)
+      const useDraftRuntime = DRAFTS_RE.test(message)
+      let current = await currentBrand(sql, me.id)
+      if (!current && (useJobRuntime || useDraftRuntime)) {
+        const brands = brandListStore(sql)
+        const made = await brands.create(me.id, { name: me.company }, new Date())
+        await brands.select(me.id, made.id)
+        current = made
+      }
       // One brief for this turn: the CMO and any specialist it calls read it.
       // It is the brand on screen, not another brand the owner also runs.
-      const current = await currentBrand(sql, me.id)
       const brand = current
       const brandId = current?.id ?? null
 
@@ -407,8 +422,6 @@ export async function POST(request: Request) {
       const tools = toolStatus()
       const useToolRuntime = RESEARCH_RE.test(message) && (tools.search || tools.fetch || tools.browser)
       // A schedule ask goes to the tool runtime: the nanobot bridge has no job tools.
-      const useJobRuntime = JOBS_RE.test(message)
-      const useDraftRuntime = DRAFTS_RE.test(message)
       // A specialist ask goes to the tool runtime: the CMO must hand it off itself.
       const useDelegateRuntime =
         String(agent.role) === 'cmo' && (Boolean(suggestedRole(message)) || HANDOFF_RE.test(message))
@@ -418,13 +431,6 @@ export async function POST(request: Request) {
       const draftTools =
         String(agent.role) === 'cmo' && brandId ? draftToolkit(sql, me.id, brandId) : undefined
 
-      // A writing or schedule ask with no brand used to stop at a question.
-      // Give the owner one short prompt and a button to the brand form instead.
-      if (!brandId && (WORK_RE.test(message) || useJobRuntime)) {
-        body =
-          'I can write that. Set your brand first so the draft sounds like you. Add the name, audience and voice, then ask again.'
-        action = { type: 'brand', label: 'Set up brand' }
-      }
 
       // A stalled nanobot turn used to wait out its deadline and then start a
       // backup model, which is how one chat spent 109 s. The backup now starts
@@ -686,6 +692,29 @@ export async function POST(request: Request) {
             message,
             company: me.company,
           })
+        }
+      }
+
+      // After a while, a quiet optional nudge. The reply is already written;
+      // the button opens the brand panel and the owner can ignore it.
+      const brandThinForWriting = !brand || brandEmpty(brand) || !brandComplete(brand)
+      if (brandThinForWriting && (WORK_RE.test(message) || useDraftRuntime || useJobRuntime)) {
+        const nudged = await sql`
+          select 1 from messages m
+          join conversations c on c.id = m.conversation_id
+          where c.user_id = ${me.id} and m.author = 'agent' and m.body like ${'%' + BRAND_NUDGE_TEXT + '%'}
+          limit 1
+        `
+        if (!nudged.length) {
+          const usageRows = await sql`
+            select count(*)::int as total from messages
+            where agent_id = ${agentId} and author = 'you'
+          `
+          const usedBefore = Number(usageRows[0]?.total ?? 0)
+          if (usedBefore >= BRAND_NUDGE_AFTER) {
+            body = `${body}\n\n${BRAND_NUDGE_TEXT}`
+            action = { type: 'brand', label: 'Set up brand' }
+          }
         }
       }
 

@@ -329,22 +329,20 @@ export function OfficeChat({
 
   const guidedStart = (
     <div className="oc__start">
-      <div className="oc__start-row">
-        <span className="oc__start-text">
-          {hasBrand ? 'Your brand is set. Edit it any time.' : 'Set your brand so the writing sounds like you.'}
-        </span>
-        <button type="button" className="oc__start-action" onClick={onOpenBrand}>
-          {hasBrand ? 'Edit brand' : 'Set up brand'}
-        </button>
-      </div>
+      {hasBrand && (
+        <div className="oc__start-row">
+          <span className="oc__start-text">Your brand is set. Edit it any time.</span>
+          <button type="button" className="oc__start-action" onClick={onOpenBrand}>
+            Edit brand
+          </button>
+        </div>
+      )}
       <div className="oc__start-row">
         <span className="oc__start-text">Try one ask. The CMO writes a draft you can edit.</span>
         <button
           type="button"
           className="oc__start-action"
           onClick={() => suggest('Write a launch email for our first customers and save it as a draft.')}
-          disabled={!hasBrand}
-          title={hasBrand ? undefined : 'Set your brand first'}
         >
           Use this ask
         </button>
