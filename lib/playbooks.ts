@@ -498,6 +498,16 @@ Test two against a 10% sample. Six words or fewer, lowercase often wins.
 ### Captions
 Two lines, about six words a line, timed to the spoken word. Burn them in for social, ship an SRT everywhere else.
 
+### Sound
+- Cut the room tone first, then lay music under speech at -18 dB.
+- Hard-cut the music on the final frame. Fades read as an ad.
+- Land every cut on a beat or on movement.
+
+### Aspect ratio and export
+- Deliver a 16:9 master at 1920x1080 and a 9:16 cutdown at 1080x1920.
+- Keep captions inside the safe area on the smallest phone.
+- Check the first frame is not black and the last frame holds for half a second.
+
 ### Deliverables
 A 16:9 master, a 9:16 cutdown and a 15-second cut, all opening on the same first frame. One thumbnail still, exported from the hook.
 `,
