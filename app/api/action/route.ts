@@ -42,7 +42,7 @@ const ok = (data: Record<string, unknown> = {}) => NextResponse.json({ ok: true,
 const bad = (error: string, status = 400) => NextResponse.json({ ok: false, error }, { status })
 
 /** A slow nanobot must not cost its deadline plus a full backup run. */
-const HEDGE_DELAY_MS = 45_000
+const HEDGE_DELAY_MS = 20_000
 
 function delayed<T>(ms: number, work: () => Promise<T>): { promise: Promise<T | null>; cancel: () => void } {
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -236,15 +236,19 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
   // nanobot operator and its matching skill file.
   const useTools = useToolRuntime || useJobRuntime || useDraftRuntime
   if (useTools) emit({ key: 'tools', label: 'Preparing the team tools', agentId })
+  // Only hand the app tools to a turn that actually needs them. Otherwise the
+  // model can drift into saving drafts or making schedules instead of answering.
   const jobTools =
-    String(agent.role) === 'cmo' && brandId ? jobToolkit(sql, me.id, brandId) : undefined
+    String(agent.role) === 'cmo' && brandId && useJobRuntime ? jobToolkit(sql, me.id, brandId) : undefined
   const draftTools =
-    String(agent.role) === 'cmo' && brandId ? draftToolkit(sql, me.id, brandId) : undefined
+    String(agent.role) === 'cmo' && brandId && useDraftRuntime
+      ? draftToolkit(sql, me.id, brandId)
+      : undefined
 
 
   // A stalled nanobot turn used to wait out its deadline and then start a
   // backup model, which is how one chat spent 109 s. The backup now starts
-  // after 45 s in the background and is dropped if nanobot answers first.
+  // after 20 s in the background and is dropped if nanobot answers first.
   let hedge: { promise: Promise<AiReply | null>; cancel: () => void } | null = null
   let hedgeMs: number | null = null
   if (String(agent.role) === 'cmo' && nanobotEnabled() && aiEnabled() && !useTools && !body) {
@@ -267,7 +271,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
           name: String(row.name),
         })),
         onProgress: (event) => emit(event),
-        budget: 35_000,
+        budget: 60_000,
       })
       hedgeMs = Date.now() - startedAt
       return answer
@@ -461,72 +465,16 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
     const why = aiEnabled() ? aiFailures() : []
     if (why.length) note = why.map((item) => `${item.provider}: ${item.message}`).join(' · ')
 
+    // One operator answers every kind of work. Never pretend the ask moved
+    // to another desk when the model is down.
     const needed = String(agent.role) === 'cmo' ? suggestedRole(message) : null
-    if (needed) {
-      const role = ROLE_MAP[needed]
-      const playbook = role?.playbooks[0]
-      const specialists = await sql`
-        select id, name from agents
-        where user_id = ${me.id} and role = ${needed}
-        limit 1
-      `
-      const specialist = specialists[0]
-
-      if (specialist && role && playbook) {
-        emit({
-          key: 'handoff',
-          label: `Handing the brief to ${String(specialist.name)}`,
-          agentId: String(specialist.id),
-        })
-        const built = buildPlaybook(playbook.id, {
-          company: me.company,
-          agentName: String(specialist.name),
-        })
-        if (built) {
-          const note = `${String(specialist.name)} picked up the brief from ${String(agent.name)} and pulled ${playbook.title}.`
-          const inserted = await sql`
-            insert into documents (user_id, agent_id, title, kind, body)
-            values (${me.id}, ${String(specialist.id)}, ${playbook.title}, ${playbook.id}, ${built.body})
-            returning id, created_at
-          `
-          await sql`
-            insert into messages (agent_id, author, body)
-            values (${String(specialist.id)}, 'agent', ${note})
-          `
-          emit({
-            key: 'specialist-done',
-            label: `${String(specialist.name)} pulled ${playbook.title}`,
-            agentId: String(specialist.id),
-          })
-          body = `I am handing this to ${String(specialist.name)}, our ${role.title}. ${String(specialist.name)} will pull ${playbook.title}.`
-          handoff = { name: String(specialist.name), role: role.title, title: playbook.title }
-          delegate = {
-            agentId: String(specialist.id),
-            role: needed,
-            message: note,
-            doc: {
-              id: String(inserted[0].id),
-              agentId: String(specialist.id),
-              title: playbook.title,
-              kind: playbook.id,
-              body: built.body,
-              createdAt: new Date(String(inserted[0].created_at)).toISOString(),
-            },
-          }
-        }
-      } else if (role) {
-        body = `This needs a ${role.title}, but that desk is not on the floor yet.`
-      }
-    }
-
-    if (!body) {
-      emit({ key: 'house', label: 'Writing a house reply', agentId })
-      body = reply({
-        roleSlug: String(agent.role),
-        message,
-        company: me.company,
-      })
-    }
+    const roleSlug = needed && ROLE_MAP[needed] ? needed : String(agent.role)
+    emit({ key: 'house', label: 'Writing a house reply', agentId })
+    body = reply({
+      roleSlug,
+      message,
+      company: me.company,
+    })
   }
 
   // After a while, a quiet optional nudge. The reply is already written;
@@ -603,7 +551,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
     conversationId,
     action,
     created: made,
-    jobs: jobTools ? await jobTools.list() : [],
+    jobs: jobTools ? await jobTools.list() : undefined,
     createdDrafts: draftsMade,
     drafts: brandId ? await loadDrafts(sql, me.id, brandId) : [],
   })
