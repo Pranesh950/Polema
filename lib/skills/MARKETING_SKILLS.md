@@ -5,8 +5,12 @@
 pinned at commit `68882ca594fc09dccb6385118df4b06ded66a26e`.
 
 They are summaries, not the full skills: file-reading steps, tool assumptions and
-long reference material are removed so each body can sit in an agent prompt. The
-source's evidence and no-AI-tells rules are kept where they applied.
+long reference material are removed so each body can sit in a prompt. The source's
+evidence and no-AI-tells rules are kept where they applied. Each skill now tells the
+model to search the web or tools when it needs current facts, examples or context.
+
+The app does not dump the whole pack into the prompt. `lib/skills.ts` picks only
+the skill (or two) that match the task and recent thread, then sends those bodies.
 
 Licensed under the MIT License. See `LICENSE.marketingskills`.
 Copyright (c) 2025 Corey Haines.

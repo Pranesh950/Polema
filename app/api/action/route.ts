@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { aiChat, aiDocument, aiEnabled, aiFailures, describe as describeAiError, HANDOFF_ASK_RE, type AiReply } from '@/lib/ai'
-import { stripEmDashes } from '@/lib/style'
+import { stripEmDashes, stripInternalNarration } from '@/lib/style'
 import { createSession, currentUser, destroySession, hashPassword, verifyPassword } from '@/lib/auth'
 import { db, dbFailure, dbFailureText, ensureSchema, hasDb } from '@/lib/db'
 import { DECOR_IDS } from '@/lib/decor'
@@ -29,6 +29,7 @@ import { pickName, ROLE_MAP } from '@/lib/roles'
 import { ensureRoster } from '@/lib/roster'
 import { buildEditBrief } from '@/lib/video'
 import { parseScheduleRequest } from '@/lib/schedule'
+import { selectSkillsForTask } from '@/lib/skills'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -105,10 +106,6 @@ const RESEARCH_RE =
 /** A schedule ask needs the job tools, which the nanobot bridge does not have. */
 const JOBS_RE =
   /\b(every (day|morning|week|weekday|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|daily|hourly|weekly|schedule|scheduled|recurring|recurrence|at \d{1,2}(:\d{2})?\s?(am|pm)?\b|pause the|resume the|delete the|list (the |my )?jobs|my jobs|no jobs|jobs\b)/i
-
-/** A handoff ask needs the tool runtime, which can call a specialist. */
-const HANDOFF_RE =
-  /\b(point me to|hand (this|it|that|him|her|them)? ?(to|over)|pass (this|it|that) to|brief (him|her|them)|delegate|video editor)\b/i
 
 /** A save-as-draft ask needs the draft tool, which the nanobot bridge lacks. */
 const DRAFTS_RE =
@@ -234,11 +231,10 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
   // nanobot is up: the nanobot cannot see the live web from this bridge.
   const tools = toolStatus()
   const useToolRuntime = RESEARCH_RE.test(message) && (tools.search || tools.fetch || tools.browser)
-  // A schedule ask goes to the tool runtime: the nanobot bridge has no job tools.
-  // A specialist ask goes to the tool runtime: the CMO must hand it off itself.
-  const useDelegateRuntime =
-    String(agent.role) === 'cmo' && (Boolean(suggestedRole(message)) || HANDOFF_RE.test(message))
-  const useTools = useToolRuntime || useJobRuntime || useDraftRuntime || useDelegateRuntime
+  // Schedule, draft and live-web asks need the tool runtime: the nanobot bridge
+  // has no job, draft or browser tools. Other work stays with the single
+  // nanobot operator and its matching skill file.
+  const useTools = useToolRuntime || useJobRuntime || useDraftRuntime
   if (useTools) emit({ key: 'tools', label: 'Preparing the team tools', agentId })
   const jobTools =
     String(agent.role) === 'cmo' && brandId ? jobToolkit(sql, me.id, brandId) : undefined
@@ -323,6 +319,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
             .slice()
             .reverse()
             .map((row) => ({ author: String(row.author), body: String(row.body) })),
+          skills: selectSkillsForTask(message, { role: String(agent.role), history }),
         },
       })
       if (nanobot && !HANDOFF_ASK_RE.test(nanobot.text)) {
@@ -370,7 +367,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
 
       if (ai) {
         usedAi = true
-        modelLabel = useToolRuntime ? 'OpenRouter + web' : useDelegateRuntime ? 'OpenRouter + team' : 'OpenRouter'
+                    modelLabel = useToolRuntime ? 'OpenRouter + web' : 'OpenRouter'
         body = ai.body
         made = ai.createdJobs ?? []
         draftsMade = ai.createdDrafts ?? []
@@ -555,7 +552,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
     }
   }
 
-  body = stripEmDashes(body)
+  body = stripInternalNarration(stripEmDashes(body))
   emit({ key: 'saved', label: 'Saving to the thread' })
 
   await sql`

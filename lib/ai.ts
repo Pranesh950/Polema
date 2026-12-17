@@ -7,16 +7,9 @@ import { runWebTool, webTools } from './web'
 import { brandPrompt, type BrandProfile } from './brand'
 import { channelLabel, type CreatedDraft, type DraftToolkit } from './drafts'
 import { cadenceWords, parseTime, zonedWords, type CreatedJob, type JobRecord, type JobToolkit } from './jobs'
-import skillPack from './skills/marketingskills.json'
+import { selectSkillsForTask, skillPrompt } from './skills'
 import { NO_EM_DASH_RULE, stripEmDashes } from './style'
 import { suggestedRole } from './knowledge'
-
-type Skill = {
-  slug: string
-  title: string
-  when: string
-  body: string
-}
 
 type Person = {
   id: string
@@ -47,7 +40,6 @@ export type AiReply = {
   createdDrafts?: CreatedDraft[]
 }
 
-const SKILLS = (skillPack as { skills: Record<string, Skill> }).skills
 const MAX_REPLY_CHARS = 12_000
 const MAX_HISTORY_CHARS = 1_200
 
@@ -349,16 +341,6 @@ export async function aiProbe(): Promise<AiProbeResult> {
   }
 }
 
-function skillFor(roleSlug: string): Skill | null {
-  return SKILLS[roleSlug] ?? null
-}
-
-function skillBlock(roleSlug: string): string {
-  const skill = skillFor(roleSlug)
-  if (!skill) return 'No packaged skill is attached to this desk; use your role description.'
-  return `### ${skill.title}\n${skill.body}`
-}
-
 /** Run a web tool and turn a hard failure into words the model can use. */
 async function safeWebTool(name: string, args: Record<string, unknown>): Promise<string> {
   try {
@@ -465,6 +447,10 @@ function houseRules(): string {
     'Never leave bracketed placeholders such as [First name] or [Insert your link] in copy. Write a real greeting such as "Hi there," and a call to action without a URL, then ask for the missing link in one line after the draft.',
     'Answer as a sharp colleague, not a report generator.',
     'Lead with the answer in the first two sentences. Put the reasoning after it.',
+    'Write only the finished answer for the user. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly.',
+    'When the user asks for an outline, script, video, post, draft or plan, write the actual content in full now. A list of next actions is not a deliverable.',
+    'When a fact needs checking or more context would improve the work, call the web tools. Do not guess checkable facts.',
+    'Keep a normal reply under about 350 words. When the user asks for a full deliverable such as an outline, script, storyboard, draft or plan, write it in full and go longer.',
     'Plain markdown, short paragraphs, no top-level heading for a normal chat reply.',
     NO_EM_DASH_RULE,
     'Be specific to the company, the audience and the conversation. Do not explain basic marketing vocabulary.',
@@ -496,16 +482,18 @@ function buildAgent(
   extra = '',
   tools: Tool[] = [],
   onProgress?: AiProgress,
+  task?: { message?: string; history?: { author: string; body: string }[] },
 ): Agent {
   const role = ROLE_MAP[person.role]
   const title = role?.title ?? 'Marketing specialist'
+  const skills = selectSkillsForTask(task?.message ?? '', { role: person.role, history: task?.history })
   const instructions = [
     `You are ${person.name}, ${title} at ${company}.`,
     role?.blurb ?? '',
     role ? `Your strongest ground: ${role.focus.join(', ')}.` : '',
     '',
-    'Use this marketing method as your house playbook:',
-    skillBlock(person.role),
+    'Use the matching skill for this task:',
+    skillPrompt(skills),
     '',
     mode === 'document'
       ? [
@@ -606,16 +594,16 @@ async function cmoReply(
 
   const roster = hired.length
     ? [
-        'Your specialists, all on the floor:',
+        'Your specialist names are labels shown in the office:',
         ...hired.map((person) => {
           const role = ROLE_MAP[person.role]
           return `- ${person.name}: ${role?.title ?? person.role} (role "${person.role}") - ${role?.focus.join(', ') ?? 'marketing'}`
         }),
-        'You are the CMO. You hand work to your specialists yourself. Never ask the user to point you to a specialist, contact them, or pass a brief to them. Never say "point me to", "tell me who", or "I will hand him a brief".',
-        'If the request clearly belongs to a specialist, call delegate_to_specialist now with their exact role and a specific brief. Do not ask the user for permission or for the specialist name. The user talks to you; you talk to the team.',
-        'When you delegate, reply to the user in one or two sentences: who you are calling in and what you asked them for. The specialist writes the document separately.',
+        'You are the single marketing operator and you do the work yourself. Never ask the user to point you to a specialist, contact them, or hand them a brief. Never promise that someone else will do the work.',
+        'Use the matching skill and produce the actual deliverable now. Do not output a plan of actions or a list of tool calls.',
+        'Only call delegate_to_specialist when the user explicitly asks for a separate document on a specialist desk. Your own answer is the deliverable.',
       ].join('\n')
-    : 'The floor has no specialists yet. Answer what you can yourself; do not pretend someone is working on it.'
+    : 'No other desks are on the floor. Do the work yourself and do not pretend someone is working on it.'
 
   const handOff = async (roleSlug: string, brief: string): Promise<string> => {
     const person = hired.find((item) => item.role === roleSlug)
@@ -629,6 +617,7 @@ async function cmoReply(
       [companyFile(input.profile), brandText].filter(Boolean).join('\n\n'),
       undefined,
       input.onProgress,
+      { message: input.message, history: input.history },
     )
     const prompt = [
       `Brief from ${input.person.name}, the CMO at ${input.company}:`,
@@ -881,6 +870,7 @@ async function cmoReply(
     [companyFile(input.profile), roster, jobLineText, draftLineText, brandText].filter(Boolean).join('\n\n'),
     tools,
     input.onProgress,
+    { message: input.message, history: input.history },
   )
 
   input.onProgress?.({ key: 'model', label: 'Thinking with the model', agentId: input.person.id })
@@ -897,38 +887,10 @@ async function cmoReply(
   )
 
   let body = asText(result.finalOutput)
-  const targetRole = hired.length ? specialistFor(input.message, hired) : null
   const before = delegation as Delegation | null
-  if (!before && targetRole) {
-    const person = hired.find((item) => item.role === targetRole)
-    if (person) {
-      const role = ROLE_MAP[targetRole]
-      const brief = [
-        `The user asked: ${input.message}`,
-        `Produce the ${role?.title ?? targetRole} document for this request.`,
-        targetRole === 'video'
-          ? 'Cover the hook, cut rhythm, captions, sound, aspect ratio and export.'
-          : '',
-        'Use the company file and brand brief. Do not ask the user to hand this off.',
-      ]
-        .filter(Boolean)
-        .join('\n')
-      input.onProgress?.({
-        key: 'handoff',
-        label: `Handing the brief to ${person.name}`,
-        agentId: person.id,
-      })
-      await handOff(targetRole, brief)
-      const now = delegation as Delegation | null
-      if (now) {
-        body = `I am handing this to ${person.name}, our ${role?.title ?? targetRole}. ${person.name} will write the brief.`
-      } else {
-        body = `${person.name} could not finish it just now. Ask again in a moment.`
-      }
-    }
-  } else if (before && HANDOFF_ASK_RE.test(body)) {
+  if (before && HANDOFF_ASK_RE.test(body)) {
     const roleTitle = ROLE_MAP[before.role]?.title ?? before.role
-    body = `I am handing this to ${before.agentName}, our ${roleTitle}. ${before.agentName} will write the brief.`
+    body = `${before.agentName} wrote the brief on that desk. Tell the user what it contains in one short line.`
   }
 
   // The delegation is set inside a tool closure, so read it through a stable
@@ -972,7 +934,9 @@ export async function aiDocument(
   input: AiDocumentInput,
 ): Promise<{ title: string; body: string } | null> {
   return attempt(async (signal) => {
-    const agent = buildAgent(input.person, input.company, 'document', brandPrompt(input.brand))
+    const agent = buildAgent(input.person, input.company, 'document', brandPrompt(input.brand), undefined, undefined, {
+      message: input.prompt,
+    })
     const result = await run(agent, input.prompt, { signal, maxTurns: 5 })
     const text = asText(result.finalOutput)
     return text ? parseDocument(text, input.fallbackTitle) : null
@@ -1057,6 +1021,7 @@ export async function aiChat(input: {
       [companyFile(input.profile), brandPrompt(input.brand)].filter(Boolean).join('\n\n'),
       undefined,
       input.onProgress,
+      { message: input.message, history: input.history },
     )
     input.onProgress?.({ key: 'model', label: 'Thinking with the model', agentId: input.person.id })
     const result = await run(
