@@ -1,3 +1,5 @@
+import { stripEmDashes } from './style'
+
 export type Doc = {
   id: string
   title: string
@@ -55,7 +57,7 @@ One audience, one promise, one channel for the quarter. Everything below is desi
 ### The sentence
 Our buyer is the team that already sells and is tired of guessing what works. Their alternatives are a spreadsheet, an agency, or nothing at all. ${ctx.company} is the straight answer to "what is working", and the proof is that the number and the next move arrive together.
 
-Write your own version in that shape — buyer, alternative, promise, proof — and cut any clause you cannot demonstrate this quarter.
+Write your own version in that shape - buyer, alternative, promise, proof - and cut any clause you cannot demonstrate this quarter.
 
 ### Category
 We are not a better version of an old category. We are the first place the whole team looks for the answer, so the frame the buyer already has stays the same and one thing changes: nobody assembles the number by hand.
@@ -138,7 +140,7 @@ Every post becomes one LinkedIn post, two short posts, one email section, one 45
 | Informational | /guides/marketing-plan | marketing plan template | plan for startup, 90 day plan | Pillar, link hub |
 | Comparison | /compare/agency-vs-in-house | agency vs in-house marketing | cost of marketing agency | Bottom funnel |
 | Transactional | /pricing | ${ctx.company.toLowerCase()} pricing | plans and pricing | One intent only |
-| Brand | / | ${ctx.company.toLowerCase()} | — | Homepage owns it |
+| Brand | / | ${ctx.company.toLowerCase()} | - | Homepage owns it |
 | Tool | /tools/cac-calculator | cac calculator | customer acquisition cost calculator | Link magnet |
 
 ### Rules
@@ -212,11 +214,11 @@ Pause at 2x the CPA ceiling with no improving trend over 5 days. Restart only wi
 ${ctx.company} saves the buyer the six hours a week they spend assembling the same report. Show the hours, not the dashboard.
 
 ### Five concepts
-1. **The 6-hour Friday** — a screen recording of the spreadsheet, then the one-click version. Hook: "This took 6 hours last week."
-2. **The question your CFO asks** — founder to camera: "What did marketing do last month?" Answer on screen in 8 seconds.
-3. **Before/after split** — left, a messy sheet; right, one clean number. No voiceover, captions only.
-4. **Customer quote card** — one sentence, one logo, one number. Static.
-5. **The teardown** — "We audited 10 marketing dashboards. 9 were missing this."
+1. **The 6-hour Friday** - a screen recording of the spreadsheet, then the one-click version. Hook: "This took 6 hours last week."
+2. **The question your CFO asks** - founder to camera: "What did marketing do last month?" Answer on screen in 8 seconds.
+3. **Before/after split** - left, a messy sheet; right, one clean number. No voiceover, captions only.
+4. **Customer quote card** - one sentence, one logo, one number. Static.
+5. **The teardown** - "We audited 10 marketing dashboards. 9 were missing this."
 
 ### Format kit
 9:16 for short video, 1:1 for feed, 4:5 for LinkedIn. Captions burned in. First frame readable with sound off.
@@ -283,7 +285,7 @@ One primary platform. B2B: LinkedIn. Consumer: short video plus one community.
 | Mon | Teardown | "We audited 10 homepages. This is what 9 got wrong." |
 | Wed | Build log | "We shipped X. It broke Y. Here's the fix." |
 | Fri | Number post | "One chart explains our whole quarter." |
-| Mon | Objection | "'We already have an agency' — here's the real answer." |
+| Mon | Objection | "'We already have an agency' - here's the real answer." |
 | Wed | Customer | "90 days, one channel, this number." |
 | Fri | Opinion | "Most marketing calendars are a to-do list with a logo." |
 
@@ -319,7 +321,7 @@ First line is the post: a specific number, a contrarian claim, or a before/after
   'brand-basics': (ctx) =>
     `${head(ctx, 'Brand basics')}
 ### The one idea
-${ctx.company} stands for one claim the team can repeat without notes — the thing you would be glad to be known for in three years. Write that claim down once, then make every headline, email and screen a version of it.
+${ctx.company} stands for one claim the team can repeat without notes - the thing you would be glad to be known for in three years. Write that claim down once, then make every headline, email and screen a version of it.
 
 ### Palette
 | Role | Hex | Use |
@@ -340,9 +342,9 @@ Minimum size, clear space, one-colour version, and three things never to do (str
 
 ### Voice
 Three "say this, not that" pairs:
-- "We ship in a week" — not "we leverage agile methodologies".
-- "It costs $40 a seat" — not "flexible pricing for every team".
-- "This is what broke" — not "we encountered an edge case".
+- "We ship in a week" - not "we leverage agile methodologies".
+- "It costs $40 a seat" - not "flexible pricing for every team".
+- "This is what broke" - not "we encountered an edge case".
 `,
 
   'voice-guide': (ctx) =>
@@ -405,7 +407,7 @@ One number moved, one hypothesis, one test queued. A report without a decision i
 ### Three notes, one screen
 1. **What moved** and the most likely cause.
 2. **What we are unsure about** (data caveat, small sample).
-3. **What we are doing next week** — one test, one owner.
+3. **What we are doing next week** - one test, one owner.
 
 ### Rules for ${ctx.company}
 - Same numbers, same order, every week. Change the table only quarterly.
@@ -456,7 +458,7 @@ Here is what ${ctx.company} pulled together for you:
 
 If a number looks wrong, reply and tell me. I read every one.
 
-— ${ctx.agentName}, ${ctx.company}
+ -  ${ctx.agentName}, ${ctx.company}
 
 ### Ten subject lines
 1. your Monday report is ready
@@ -528,5 +530,5 @@ Same first frame across all four. Name each file with the cut length and aspect.
 export function buildPlaybook(id: string, ctx: Context): Doc | null {
   const builder = DOC_BUILDERS[id]
   if (!builder) return null
-  return { id, title: '', kind: id, body: builder(ctx) }
+  return { id, title: '', kind: id, body: stripEmDashes(builder(ctx)) }
 }

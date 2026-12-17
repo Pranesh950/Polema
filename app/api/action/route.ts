@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
-import { aiChat, aiDocument, aiEnabled, aiFailures, describe as describeAiError, type AiReply } from '@/lib/ai'
+import { aiChat, aiDocument, aiEnabled, aiFailures, describe as describeAiError, HANDOFF_ASK_RE, type AiReply } from '@/lib/ai'
+import { stripEmDashes } from '@/lib/style'
 import { createSession, currentUser, destroySession, hashPassword, verifyPassword } from '@/lib/auth'
 import { db, dbFailure, dbFailureText, ensureSchema, hasDb } from '@/lib/db'
 import { DECOR_IDS } from '@/lib/decor'
@@ -104,6 +105,10 @@ const RESEARCH_RE =
 /** A schedule ask needs the job tools, which the nanobot bridge does not have. */
 const JOBS_RE =
   /\b(every (day|morning|week|weekday|hour|monday|tuesday|wednesday|thursday|friday|saturday|sunday)|each (day|morning|week)|daily|hourly|weekly|schedule|scheduled|recurring|recurrence|at \d{1,2}(:\d{2})?\s?(am|pm)?\b|pause the|resume the|delete the|list (the |my )?jobs|my jobs|no jobs|jobs\b)/i
+
+/** A handoff ask needs the tool runtime, which can call a specialist. */
+const HANDOFF_RE =
+  /\b(point me to|hand (this|it|that|him|her|them)? ?(to|over)|pass (this|it|that) to|brief (him|her|them)|delegate|video editor)\b/i
 
 /** A save-as-draft ask needs the draft tool, which the nanobot bridge lacks. */
 const DRAFTS_RE =
@@ -404,7 +409,10 @@ export async function POST(request: Request) {
       // A schedule ask goes to the tool runtime: the nanobot bridge has no job tools.
       const useJobRuntime = JOBS_RE.test(message)
       const useDraftRuntime = DRAFTS_RE.test(message)
-      const useTools = useToolRuntime || useJobRuntime || useDraftRuntime
+      // A specialist ask goes to the tool runtime: the CMO must hand it off itself.
+      const useDelegateRuntime =
+        String(agent.role) === 'cmo' && (Boolean(suggestedRole(message)) || HANDOFF_RE.test(message))
+      const useTools = useToolRuntime || useJobRuntime || useDraftRuntime || useDelegateRuntime
       const jobTools =
         String(agent.role) === 'cmo' && brandId ? jobToolkit(sql, me.id, brandId) : undefined
       const draftTools =
@@ -492,12 +500,14 @@ export async function POST(request: Request) {
                 .map((row) => ({ author: String(row.author), body: String(row.body) })),
             },
           })
-          if (nanobot) {
+          if (nanobot && !HANDOFF_ASK_RE.test(nanobot.text)) {
             usedAi = true
             modelLabel = 'Nanobot'
             body = nanobot.text
             aiMs = nanobot.ms
             hedge?.cancel()
+          } else if (nanobot) {
+            console.warn('Nanobot reply asked for a handoff; using the tool runtime instead.')
           }
         } catch (error) {
           console.error('Nanobot chat failed:', describeAiError(error))
@@ -534,7 +544,7 @@ export async function POST(request: Request) {
 
           if (ai) {
             usedAi = true
-            modelLabel = useToolRuntime ? 'OpenRouter + web' : 'OpenRouter'
+            modelLabel = useToolRuntime ? 'OpenRouter + web' : useDelegateRuntime ? 'OpenRouter + team' : 'OpenRouter'
             body = ai.body
             made = ai.createdJobs ?? []
             draftsMade = ai.createdDrafts ?? []
@@ -605,7 +615,7 @@ export async function POST(request: Request) {
               made = created
               body = [
                 `I read the schedule in your message and set up ${created.length === 1 ? 'the job' : 'the jobs'}:`,
-                ...created.map((job) => `- ${job.title} — ${job.when}`),
+                ...created.map((job) => `- ${job.title} - ${job.when}`),
                 'Each run writes a draft for you to review. Nothing is posted or sent.',
               ].join('\n')
               note = 'I read the schedule from your message and created it, so the reply matches Jobs.'
@@ -671,10 +681,12 @@ export async function POST(request: Request) {
               }
             }
           } else if (role) {
-            body += `\n\n_This one needs a ${role.title}. Say the word and I will hand it over._`
+            body += `\n\n_This needs a ${role.title}, but that desk is not on the floor yet._`
           }
         }
       }
+
+      body = stripEmDashes(body)
 
       await sql`
         insert into messages (agent_id, conversation_id, author, body)

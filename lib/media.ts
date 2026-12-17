@@ -17,7 +17,7 @@ export function formatBytes(bytes: number): string {
 }
 
 export function formatSeconds(seconds: number | null | undefined): string {
-  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '—'
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) return '-'
   const total = Math.round(seconds)
   const minutes = Math.floor(total / 60)
   const rest = total % 60

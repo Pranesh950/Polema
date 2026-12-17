@@ -32,7 +32,7 @@ export async function POST(request: Request) {
   const height = Number(payload.height)
 
   if (name.length < 1) return bad('That file needs a name.')
-  if (!isVideoMime(mime)) return bad('Upload a video file — MP4, WebM or MOV.')
+  if (!isVideoMime(mime)) return bad('Upload a video file: MP4, WebM or MOV.')
   if (!Number.isFinite(size) || size <= 0) return bad('That file looks empty.')
   if (size > MAX_CLIP_BYTES) return bad('Clips are capped at 60 MB. Trim it down first.')
 

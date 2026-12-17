@@ -8,6 +8,8 @@ import { brandPrompt, type BrandProfile } from './brand'
 import { channelLabel, type CreatedDraft, type DraftToolkit } from './drafts'
 import { cadenceWords, parseTime, zonedWords, type CreatedJob, type JobRecord, type JobToolkit } from './jobs'
 import skillPack from './skills/marketingskills.json'
+import { NO_EM_DASH_RULE, stripEmDashes } from './style'
+import { suggestedRole } from './knowledge'
 
 type Skill = {
   slug: string
@@ -45,6 +47,10 @@ export type AiReply = {
 const SKILLS = (skillPack as { skills: Record<string, Skill> }).skills
 const MAX_REPLY_CHARS = 12_000
 const MAX_HISTORY_CHARS = 1_200
+
+/** A reply that asks the user to do the handoff instead of the CMO. */
+export const HANDOFF_ASK_RE =
+  /\b(point me to|tell me who|which specialist|hand (him|her|them|this|it|that)|handing (him|her|them|this|it|that)|pass (this|it|that) to|brief (him|her|them)|say the word and i will hand|i'?ll hand|i will hand)\b/i
 
 /** OpenRouter's free auto-router: it picks a free model per request. */
 const DEFAULT_OPENROUTER_MODEL = 'openrouter/free'
@@ -107,7 +113,7 @@ function allConfigs(): AiConfig[] {
     if (!KEY_RE.test(key)) {
       rejected.push({
         provider: `OpenRouter ${index + 1}`,
-        message: 'not a single key value — check that variable for pasted text or a line break',
+        message: 'not a single key value - check that variable for pasted text or a line break',
       })
       continue
     }
@@ -418,7 +424,7 @@ function matchJob(jobs: JobRecord[], needle: string): JobRecord | null {
 function jobLine(job: JobRecord): string {
   const role = ROLE_MAP[job.role]?.title ?? job.role
   const next = job.status === 'paused' ? 'paused' : `next ${zonedWords(job.nextRunAt, job.timezone)}`
-  return `${job.title} — ${role} — ${cadenceWords(job)} — ${next}`
+  return `${job.title} - ${role} - ${cadenceWords(job)} - ${next}`
 }
 
 function toolLine(): string {
@@ -442,6 +448,7 @@ function houseRules(): string {
     'Answer as a sharp colleague, not a report generator.',
     'Lead with the answer in the first two sentences. Put the reasoning after it.',
     'Plain markdown, short paragraphs, no top-level heading for a normal chat reply.',
+    NO_EM_DASH_RULE,
     'Be specific to the company, the audience and the conversation. Do not explain basic marketing vocabulary.',
     'Never invent numbers, customers, benchmarks, competitors or platform data. If a number is missing, write "Assumption: …", pick a sensible value and do the arithmetic with it.',
     'Show the arithmetic for any forecast and use each rate on its own base (install-to-paid is not trial-to-paid). If the numbers do not reach the goal, say so.',
@@ -486,6 +493,7 @@ function buildAgent(
           'Write one complete working document for the desk.',
           'Start with a single markdown H1 title, then 350–650 words of concrete sections, checklists or tables.',
           'Make it useful without asking follow-up questions. Put missing facts in an explicit "Open questions" or "Missing data" line instead of inventing them.',
+          NO_EM_DASH_RULE,
           'Do not wrap the document in code fences.',
         ].join('\n')
       : ['- ', houseRules(), 'Keep a normal reply under roughly 220 words unless the user asks for more.'].join('\n'),
@@ -527,12 +535,29 @@ function parseDocument(raw: string, fallbackTitle: string): { title: string; bod
   const lines = clean.split('\n')
   const heading = lines.findIndex((line) => /^#\s+\S/.test(line))
   if (heading >= 0) {
-    const title = lines[heading].replace(/^#\s+/, '').trim().slice(0, 100)
-    const body = lines.slice(heading + 1).join('\n').trim().slice(0, MAX_REPLY_CHARS)
+    const title = stripEmDashes(lines[heading].replace(/^#\s+/, '').trim().slice(0, 100))
+    const body = stripEmDashes(lines.slice(heading + 1).join('\n').trim().slice(0, MAX_REPLY_CHARS))
     if (title && body) return { title, body }
   }
 
-  return { title: fallbackTitle.slice(0, 100), body: clean.slice(0, MAX_REPLY_CHARS) }
+  return {
+    title: stripEmDashes(fallbackTitle.slice(0, 100)),
+    body: stripEmDashes(clean.slice(0, MAX_REPLY_CHARS)),
+  }
+}
+
+/** The specialist a CMO message is for: a named teammate first, then the role hints. */
+function specialistFor(message: string, hired: Person[]): string | null {
+  const lower = message.toLowerCase()
+  const named = hired.find((person) => {
+    const name = person.name.trim().toLowerCase()
+    if (name.length < 2) return false
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    return new RegExp(`\\b${escaped}\\b`).test(lower)
+  })
+  if (named) return named.role
+  const suggested = suggestedRole(message)
+  return suggested && hired.some((person) => person.role === suggested) ? suggested : null
 }
 
 async function cmoReply(
@@ -561,18 +586,66 @@ async function cmoReply(
         'Your specialists, all on the floor:',
         ...hired.map((person) => {
           const role = ROLE_MAP[person.role]
-          return `- ${person.name}: ${role?.title ?? person.role} (role "${person.role}") — ${role?.focus.join(', ') ?? 'marketing'}`
+          return `- ${person.name}: ${role?.title ?? person.role} (role "${person.role}") - ${role?.focus.join(', ') ?? 'marketing'}`
         }),
-        'Only delegate when the request clearly belongs to a specialist. Use delegate_to_specialist with their exact role and a specific brief. Otherwise answer it yourself.',
+        'You are the CMO. You hand work to your specialists yourself. Never ask the user to point you to a specialist, contact them, or pass a brief to them. Never say "point me to", "tell me who", or "I will hand him a brief".',
+        'If the request clearly belongs to a specialist, call delegate_to_specialist now with their exact role and a specific brief. Do not ask the user for permission or for the specialist name. The user talks to you; you talk to the team.',
         'When you delegate, reply to the user in one or two sentences: who you are calling in and what you asked them for. The specialist writes the document separately.',
       ].join('\n')
     : 'The floor has no specialists yet. Answer what you can yourself; do not pretend someone is working on it.'
+
+  const handOff = async (roleSlug: string, brief: string): Promise<string> => {
+    const person = hired.find((item) => item.role === roleSlug)
+    const role = ROLE_MAP[roleSlug]
+    if (!person || !role) return 'That desk is empty. Answer without delegating.'
+
+    const specialist = buildAgent(
+      person,
+      input.company,
+      'document',
+      [companyFile(input.profile), brandText].filter(Boolean).join('\n\n'),
+    )
+    const prompt = [
+      `Brief from ${input.person.name}, the CMO at ${input.company}:`,
+      brief,
+      '',
+      'Write the document for this brief now.',
+    ].join('\n')
+    const fallbackTitle = role.playbooks[0]?.title ?? `${role.title} brief`
+
+    // Free routers occasionally answer with nothing; one retry is cheaper
+    // than telling the user a handoff happened when no document exists.
+    let doc: { title: string; body: string } | null = null
+    for (let pass = 0; pass < 2 && !doc; pass += 1) {
+      if (signal.aborted) break
+      try {
+        const result = await run(specialist, prompt, { signal, maxTurns: 5 })
+        const text = asText(result.finalOutput)
+        if (text) doc = parseDocument(text, fallbackTitle)
+      } catch (error) {
+        console.error(`Delegation to ${roleSlug} failed: ${describe(error)}`)
+      }
+    }
+
+    if (!doc) {
+      return `The document did not arrive. Tell the user in one line that ${person.name} could not finish it just now and they can ask again; do not say it is ready.`
+    }
+    delegation = {
+      agentId: person.id,
+      agentName: person.name,
+      role: roleSlug,
+      title: doc.title,
+      body: doc.body,
+    }
+
+    return `The document "${doc.title}" is ready on ${person.name}'s desk. Tell the user briefly that ${person.name} has it; do not repeat the document.`
+  }
 
   const tools: Tool[] = hired.length
     ? [
         tool({
           name: 'delegate_to_specialist',
-          description: `Hand a piece of work to a specialist on the floor. They write a document on their desk. Use this only when the request clearly matches that specialist's role: ${hired
+          description: `Hand a piece of work to a specialist on the floor. They write a document on their desk. Call this yourself when the request clearly matches that specialist's role; never ask the user to point you to a specialist. Specialists: ${hired
             .map((person) => `${person.name} (${person.role})`)
             .join(', ')}.`,
           parameters: z.object({
@@ -582,52 +655,7 @@ async function cmoReply(
               .min(3)
               .describe('A specific brief: what to produce, for whom, and any constraints.'),
           }),
-          execute: async ({ role: roleSlug, brief }) => {
-            const person = hired.find((item) => item.role === roleSlug)
-            const role = ROLE_MAP[roleSlug]
-            if (!person || !role) return 'That desk is empty. Answer without delegating.'
-
-            const specialist = buildAgent(
-              person,
-              input.company,
-              'document',
-              [companyFile(input.profile), brandText].filter(Boolean).join('\n\n'),
-            )
-            const prompt = [
-              `Brief from ${input.person.name}, the CMO at ${input.company}:`,
-              brief,
-              '',
-              'Write the document for this brief now.',
-            ].join('\n')
-            const fallbackTitle = role.playbooks[0]?.title ?? `${role.title} brief`
-
-            // Free routers occasionally answer with nothing; one retry is cheaper
-            // than telling the user a handoff happened when no document exists.
-            let doc: { title: string; body: string } | null = null
-            for (let pass = 0; pass < 2 && !doc; pass += 1) {
-              if (signal.aborted) break
-              try {
-                const result = await run(specialist, prompt, { signal, maxTurns: 5 })
-                const text = asText(result.finalOutput)
-                if (text) doc = parseDocument(text, fallbackTitle)
-              } catch (error) {
-                console.error(`Delegation to ${roleSlug} failed: ${describe(error)}`)
-              }
-            }
-
-            if (!doc) {
-              return `The document did not arrive. Tell the user in one line that ${person.name} could not finish it just now and they can ask again; do not say it is ready.`
-            }
-            delegation = {
-              agentId: person.id,
-              agentName: person.name,
-              role: roleSlug,
-              title: doc.title,
-              body: doc.body,
-            }
-
-            return `The document "${doc.title}" is ready on ${person.name}'s desk. Tell the user briefly that ${person.name} has it; do not repeat the document.`
-          },
+          execute: async ({ role: roleSlug, brief }) => handOff(roleSlug, brief),
         }),
       ]
     : []
@@ -654,11 +682,18 @@ async function cmoReply(
         }),
         execute: async ({ title, instruction, role, cadence, times, timezone }) => {
           try {
-            const made = await jobTools.create({ title, instruction, role, cadence, times, timezone })
+            const made = await jobTools.create({
+              title: stripEmDashes(title),
+              instruction: stripEmDashes(instruction),
+              role,
+              cadence,
+              times,
+              timezone,
+            })
             createdJobs.push(...made)
             return [
               `Created ${made.length} job${made.length === 1 ? '' : 's'}:`,
-              ...made.map((job) => `- ${job.title} — ${job.when} — next ${zonedWords(job.nextRunAt, timezone || 'UTC')}`),
+              ...made.map((job) => `- ${job.title} - ${job.when} - next ${zonedWords(job.nextRunAt, timezone || 'UTC')}`),
               'Read every time and the timezone back to the owner in plain words before you say it is done.',
             ].join('\n')
           } catch (error) {
@@ -717,7 +752,11 @@ async function cmoReply(
         }),
         execute: async ({ title, body, channel }) => {
           try {
-            const draft = await draftTools.save({ title, body, channel })
+            const draft = await draftTools.save({
+              title: stripEmDashes(title),
+              body: stripEmDashes(body),
+              channel,
+            })
             createdDrafts.push({ id: draft.id, title: draft.title, channel: draft.channel })
             return `Saved "${draft.title}" as a draft (${channelLabel(draft.channel)}). Tell the owner in one line that it is in Drafts, and that nothing was sent. Do not mention placeholders; the draft is ready to copy. If a link is still missing, ask for it in one plain sentence.`
           } catch (error) {
@@ -756,7 +795,36 @@ async function cmoReply(
     { signal, maxTurns: 8 },
   )
 
-  const body = asText(result.finalOutput)
+  let body = asText(result.finalOutput)
+  const targetRole = hired.length ? specialistFor(input.message, hired) : null
+  const before = delegation as Delegation | null
+  if (!before && targetRole) {
+    const person = hired.find((item) => item.role === targetRole)
+    if (person) {
+      const role = ROLE_MAP[targetRole]
+      const brief = [
+        `The user asked: ${input.message}`,
+        `Produce the ${role?.title ?? targetRole} document for this request.`,
+        targetRole === 'video'
+          ? 'Cover the hook, cut rhythm, captions, sound, aspect ratio and export.'
+          : '',
+        'Use the company file and brand brief. Do not ask the user to hand this off.',
+      ]
+        .filter(Boolean)
+        .join('\n')
+      await handOff(targetRole, brief)
+      const now = delegation as Delegation | null
+      if (now) {
+        body = `I am handing this to ${person.name}, our ${role?.title ?? targetRole}. ${person.name} will write the brief.`
+      } else {
+        body = `${person.name} could not finish it just now. Ask again in a moment.`
+      }
+    }
+  } else if (before && HANDOFF_ASK_RE.test(body)) {
+    const roleTitle = ROLE_MAP[before.role]?.title ?? before.role
+    body = `I am handing this to ${before.agentName}, our ${roleTitle}. ${before.agentName} will write the brief.`
+  }
+
   // The delegation is set inside a tool closure, so read it through a stable
   // local. TypeScript cannot see a closure write on the original variable.
   const handed = delegation as Delegation | null
@@ -767,7 +835,7 @@ async function cmoReply(
   const fallback = createdJobs.length
     ? [
         `Set up ${createdJobs.length === 1 ? 'the job' : 'the jobs'}:`,
-        ...createdJobs.map((job) => `- ${job.title} — ${job.when}`),
+        ...createdJobs.map((job) => `- ${job.title} - ${job.when}`),
         'Each run writes a draft for you to review. Nothing is posted or sent.',
       ].join('\n')
     : createdDrafts.length
@@ -777,7 +845,7 @@ async function cmoReply(
         : 'Done.'
 
   return {
-    body: body || fallback,
+    body: stripEmDashes(body || fallback),
     delegation: handed,
     createdJobs: createdJobs.length ? createdJobs : undefined,
     createdDrafts: createdDrafts.length ? createdDrafts : undefined,
@@ -894,6 +962,6 @@ export async function aiChat(input: {
     )
 
     const body = asText(result.finalOutput)
-    return body ? { body, delegation: null } : null
+    return body ? { body: stripEmDashes(body), delegation: null } : null
   }, input.budget ?? 80_000)
 }

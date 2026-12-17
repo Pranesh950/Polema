@@ -57,7 +57,7 @@ export default function NetworkPage() {
 
         <main className="net__main">
           <p className="home__kicker">
-            <span>02</span> — The ad network
+            <span>02</span> · The ad network
           </p>
 
           <p className="net__flag">

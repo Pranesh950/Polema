@@ -228,9 +228,9 @@ function savedWords(value: string): string {
 
 /** A created time in the owner's own zone, short and plain. */
 function whenWords(iso: string | null): string {
-  if (!iso) return '—'
+  if (!iso) return '-'
   const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return '—'
+  if (Number.isNaN(date.getTime())) return '-'
   return date.toLocaleString('en-GB', {
     weekday: 'short',
     day: 'numeric',
@@ -1725,7 +1725,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
                     {statusText(editor, isWorking(editor))}
                   </span>
                 ) : (
-                  <span className="hq__muted">—</span>
+                  <span className="hq__muted">-</span>
                 )}
               </div>
 
@@ -1969,7 +1969,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
                         ] as [string, string][]
                       ).map(([label, value]) => (
                         <p className="hq__draft-note" key={label}>
-                          <span className="hq__form-key">{label}</span> {value || '—'}
+                          <span className="hq__form-key">{label}</span> {value || '-'}
                         </p>
                       ))}
                     </div>
@@ -2137,7 +2137,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
               ) : (
                 <>
                   <p className="hq__draft-note">
-                    Drafts stay here. Polema does not post to other apps yet — copy or download a
+                    Drafts stay here. Polema does not post to other apps yet. Copy or download a
                     draft and post it yourself.
                   </p>
                   <div className="hq__seg" role="group" aria-label="Filter drafts">

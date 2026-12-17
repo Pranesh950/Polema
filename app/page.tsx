@@ -116,7 +116,7 @@ export default async function Home({
             <div className="home__split">
               <a className="home__card" href="#team">
                 <p className="home__card-kicker">
-                  <span>01</span> — The AI team
+                  <span>01</span> · The AI team
                 </p>
                 <h2 className="home__card-title">AI agents write the marketing.</h2>
                 <p className="home__card-line">
@@ -128,7 +128,7 @@ export default async function Home({
               </a>
               <a className="home__card" href="#network">
                 <p className="home__card-kicker">
-                  <span>02</span> — The ad network
+                  <span>02</span> · The ad network
                 </p>
                 <h2 className="home__card-title">An ad network for creators.</h2>
                 <p className="home__card-line">
@@ -147,7 +147,7 @@ export default async function Home({
 
           <section className="home__half home__team" id="team">
             <p className="home__kicker">
-              <span>01</span> — The AI team
+              <span>01</span> · The AI team
             </p>
             <h2 className="home__h2">Manage your agents from one view.</h2>
             <figure className="home__office">
@@ -163,7 +163,7 @@ export default async function Home({
           <section className="home__half home__network" id="network">
             <div className="home__head">
               <p className="home__kicker">
-                <span>02</span> — The ad network
+                <span>02</span> · The ad network
               </p>
               <p className="home__half-line">
                 Now the same agents do the matching. Think of an ad network, but the ads are made by
@@ -249,7 +249,7 @@ export default async function Home({
                 <h2>Pick a bounty or a sponsor.</h2>
                 <div className="home__ways-grid">
                   <article className="home__way">
-                    <p className="home__way-label">Bounty — short term</p>
+                    <p className="home__way-label">Bounty · short term</p>
                     <p className="home__way-line">One brief, one ad, one payment.</p>
                     <InView className="home__way-art" ariaHidden>
                       <BountyScene />
@@ -261,7 +261,7 @@ export default async function Home({
                     </ul>
                   </article>
                   <article className="home__way">
-                    <p className="home__way-label">Sponsor — long term</p>
+                    <p className="home__way-label">Sponsor · long term</p>
                     <p className="home__way-line">
                       One creator, a set number of posts, paid each month.
                     </p>

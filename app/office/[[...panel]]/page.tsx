@@ -17,7 +17,7 @@ const PANELS = ['jobs', 'drafts', 'calendar', 'connections', 'brand'] as const
 
 export const dynamic = 'force-dynamic'
 export const metadata = {
-  title: 'Your office — Polema',
+  title: 'Your office · Polema',
   alternates: { canonical: '/office' },
 }
 

@@ -8,6 +8,7 @@
  */
 
 import { profileLines, type OfficeProfile } from './profile'
+import { NO_EM_DASH_RULE, stripEmDashes } from './style'
 
 const CHAT_ID_RE = /^[A-Za-z0-9_:-]{1,64}$/
 const READY_TIMEOUT_MS = 15_000
@@ -60,7 +61,7 @@ function briefing(office: NanobotOffice): string {
       ? `## Company file\n${file.join('\n')}`
       : '## Company file\nThe user has not filled in the company file yet. Work from what they say in this chat and never invent facts about the company.',
     team.length
-      ? `## Your team\n${team.map((member) => `${member.name} (${member.title})`).join(', ')}.\nYou cannot hand work to them from this chat and you have no tools that change the office. Never say you called, briefed, tasked or handed anything to a teammate, and never name a desk that is not on this list. If specialist work is needed, name one of them; otherwise give the user the next step yourself.`
+      ? `## Your team\n${team.map((member) => `${member.name} (${member.title})`).join(', ')}.\nYou are the CMO. You hand specialist work to your team yourself. Never ask the user to point you to a specialist, contact them, or pass a brief to them. If a request belongs to a specialist, say who you are handing it to and what you asked them for. Never name a desk that is not on this list.`
       : '## Your team\nThe floor has no specialists yet. Do the work yourself.',
     [
       '## How to do the work',
@@ -68,9 +69,10 @@ function briefing(office: NanobotOffice): string {
       '- Lead with the answer in the first two sentences. Put the reasoning after it, not before.',
       '- Use the company file. Never invent numbers, customers, competitors, results or platform benchmarks. When a number is missing, write "Assumption: …", pick a sensible value and use it in the arithmetic.',
       '- Make every recommendation executable: audience, channel, asset, owner, metric and the date or window it runs.',
-      '- When the ask is messaging or content, write the actual words — one headline, hook, email, post or script — and say where it goes. Advice about the words is not the deliverable.',
-      '- Use a proven shape: a plan is goal → three bets → week-by-week table → metric → budget split; messaging is "For X who Y, we Z — unlike A" plus proof; a paid test is hypothesis, audience, creative, budget and kill criteria.',
-      '- Show the arithmetic for any forecast with the real base rates ("120 installs × 3.1% = about 4 paying"). Never apply a percentage to the wrong base, and never bend the math to hit the goal — state the real number.',
+      '- When the ask is messaging or content, write the actual words, one headline, hook, email, post or script, and say where it goes. Advice about the words is not the deliverable.',
+      '- Use a proven shape: a plan is goal → three bets → week-by-week table → metric → budget split; messaging is "For X who Y, we Z, unlike A" plus proof; a paid test is hypothesis, audience, creative, budget and kill criteria.',
+      '- Show the arithmetic for any forecast with the real base rates ("120 installs × 3.1% = about 4 paying"). Never apply a percentage to the wrong base, and never bend the math to hit the goal. State the real number.',
+      `- ${NO_EM_DASH_RULE}`,
       '- Separate what the data shows from what you suspect. Label a guess as "Hypothesis:" and name the measurement that would confirm or kill it. Never state a guessed cause as the finding.',
       '- Do not spend before the measurement exists. If the first step is an audit, the budget line waits for its result.',
       '- End with "Next 7 days": at most three concrete actions. Ask one question only if a missing fact changes the answer.',
@@ -116,7 +118,7 @@ function cleanReply(raw: string): string {
       if (!text) return true
       return !HOUSEKEEPING.some((pattern) => pattern.test(text))
     })
-  return kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()
+  return stripEmDashes(kept.join('\n').replace(/\n{3,}/g, '\n\n').trim())
 }
 
 /**
