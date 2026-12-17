@@ -48,7 +48,7 @@ No cards and no borders. The composer is a flat row, not a box. No shadows, grad
 
 ## Parts
 
-- **Sidebar** — peach, 30 px rows, 18 px single-stroke icons. It holds the wordmark, New, Search, Office, the brand switcher, Jobs, Drafts, Calendar, Connections, Brand, Ad network, the chat list, the plan line and the account. The chat list has no group labels; Beta is plain text, not a pill. A row shows only a real chat title, never "New chat", and the list never repeats one. It is the quiet frame.
+- **Sidebar** — peach, 30 px rows, 18 px single-stroke icons. It holds the wordmark, New chat, Queue, Office, the chat list, the plan line and the account. Queue opens the coming-soon page. The chat list has no group labels. A row shows only a real chat title, never "New chat", and the list never repeats one. It is the quiet frame.
 - **Empty state** — air above, the 34 px Archivo greeting, one quiet line, two plain start lines, the composer, and three suggestion pills. It should read as a page, not a dashboard.
 - **Suggestion chips** — 6% ink wash, pill, no border. One click fills the composer.
 - **Messages** — the user is a right-aligned peach pill at 15 px, 12 px padding, 10 px radius, 16 px above the answer. The agent's name and role appear once at the top of the thread; later answers are the full column, with a muted run line when steps ran.

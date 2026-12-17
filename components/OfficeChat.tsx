@@ -38,22 +38,11 @@ type Props = {
   onOpenStudio: () => void
   onOpenSettings: () => void
   onOpenJobs: () => void
-  onOpenDrafts: () => void
-  onOpenCalendar: () => void
   onOpenDraft: (id: string) => void
-  onOpenConnections: () => void
   onOpenBrand: () => void
-  brands: { id: string; name: string; current: boolean }[]
-  archivedBrands: { id: string; name: string }[]
-  currentBrand: string
   firstRun: boolean
   hasBrand: boolean
   starter: { text: string; nonce: number } | null
-  brandError?: string
-  onSelectBrand: (id: string) => void
-  onNewBrand: () => void
-  onArchiveBrand: (id: string) => void
-  onRestoreBrand: (id: string) => void
   onOpenDoc: (id: string) => void
   onUpload: (file: File) => void
 }
@@ -66,15 +55,6 @@ function IconPlus() {
   return (
     <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
       <path d="M12 5v14M5 12h14" />
-    </svg>
-  )
-}
-
-function IconSearch() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <circle cx="11" cy="11" r="7" />
-      <path d="M20 20l-3.6-3.6" />
     </svg>
   )
 }
@@ -93,57 +73,6 @@ function IconClock() {
     <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
       <circle cx="12" cy="12" r="8" />
       <path d="M12 8v4.5l3 1.8" />
-    </svg>
-  )
-}
-
-function IconCalendar() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <rect x="4" y="5.5" width="16" height="14" rx="2.5" />
-      <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" />
-      <path d="M8 13.5h2M13.5 13.5h2M8 16.5h2M13.5 16.5h2" />
-    </svg>
-  )
-}
-
-function IconDraft() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <path d="M6 3.5h8l4.5 4.5v12.5H6z" />
-      <path d="M14 3.5V8h4.5" />
-      <path d="M9 12h6M9 15.5h6M9 19h4" />
-    </svg>
-  )
-}
-
-function IconBrand() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8-4.3-4.1 5.9-.9z" />
-    </svg>
-  )
-}
-
-function IconPlug() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <path d="M9 3v5M15 3v5" />
-      <path d="M6 8h12v2a6 6 0 0 1-12 0z" />
-      <path d="M12 16v5" />
-    </svg>
-  )
-}
-
-function IconNetwork() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <circle cx="12" cy="12" r="2.4" />
-      <circle cx="5" cy="6" r="2" />
-      <circle cx="19" cy="6" r="2" />
-      <circle cx="5" cy="18" r="2" />
-      <circle cx="19" cy="18" r="2" />
-      <path d="M6.6 7.2l3.4 3.2M17.4 7.2L14 10.4M6.6 16.8L10 13.6M17.4 16.8L14 13.6" />
     </svg>
   )
 }
@@ -246,34 +175,18 @@ export function OfficeChat({
   onOpenStudio,
   onOpenSettings,
   onOpenJobs,
-  onOpenDrafts,
-  onOpenCalendar,
   onOpenDraft,
-  onOpenConnections,
   onOpenBrand,
-  brands,
-  archivedBrands,
-  currentBrand,
   firstRun,
   hasBrand,
   starter,
-  brandError,
-  onSelectBrand,
-  onNewBrand,
-  onArchiveBrand,
-  onRestoreBrand,
   onOpenDoc,
   onUpload,
 }: Props) {
   const [draft, setDraft] = useState('')
   const [drawer, setDrawer] = useState(false)
-  const [query, setQuery] = useState('')
-  const [searchOpen, setSearchOpen] = useState(false)
   const [hello, setHello] = useState('Hello')
   const [jump, setJump] = useState(false)
-  const [brandOpen, setBrandOpen] = useState(false)
-  const [archivedOpen, setArchivedOpen] = useState(false)
-  const [confirmBrand, setConfirmBrand] = useState<string | null>(null)
   const [scrolled, setScrolled] = useState(false)
 
   const area = useRef<HTMLTextAreaElement | null>(null)
@@ -295,9 +208,6 @@ export function OfficeChat({
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return
       setDrawer(false)
-      setSearchOpen(false)
-      setBrandOpen(false)
-      setConfirmBrand(null)
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
@@ -309,12 +219,7 @@ export function OfficeChat({
   // A chat without a title yet has no name to show, so the list skips it.
   const named = useMemo(() => conversations.filter((item) => titleOf(item.title)), [conversations])
   const pinned = named[0] ?? null
-  const recents = useMemo(() => {
-    const rest = named.slice(1)
-    if (!query.trim()) return rest
-    const needle = query.trim().toLowerCase()
-    return rest.filter((item) => item.title.toLowerCase().includes(needle))
-  }, [named, query])
+  const recents = named.slice(1)
   const activeTitle =
     titleOf(conversations.find((item) => item.id === activeId)?.title ?? '') || `${name} · CMO`
 
@@ -468,181 +373,16 @@ export function OfficeChat({
         </div>
 
         <button type="button" className="oc__new" onClick={onNewChat} disabled={busy}>
-          <IconPlus /> New
+          <IconPlus /> New chat
         </button>
 
         <nav className="oc__nav">
-          <button
-            type="button"
-            className={searchOpen ? 'oc__row oc__row--on' : 'oc__row'}
-            onClick={() => setSearchOpen((value) => !value)}
-            aria-pressed={searchOpen}
-          >
-            <IconSearch /> Search
-          </button>
-          {searchOpen && (
-            <input
-              className="oc__search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search chats"
-              aria-label="Search chats"
-              autoFocus
-            />
-          )}
+          <a className="oc__row" href="/queue">
+            <IconClock /> Queue
+          </a>
           <button type="button" className="oc__row" onClick={() => nav(onOpenOffice)}>
             <IconOffice /> Office
           </button>
-          <div className="oc__brand-switch">
-            <button
-              type="button"
-              className={['oc__row', 'oc__brand-toggle', brandOpen ? 'is-open' : ''].join(' ').trim()}
-              onClick={() => {
-                if (!brands.length) {
-                  onOpenBrand()
-                  return
-                }
-                setBrandOpen((open) => !open)
-                setConfirmBrand(null)
-              }}
-              aria-expanded={brands.length ? brandOpen : undefined}
-              aria-label={`Brand: ${currentBrand || 'No brand yet — set one up'}`}
-            >
-              <IconBrand />
-              <span className="oc__brand-name">{currentBrand || 'No brand yet — set one up'}</span>
-              <IconChevron />
-            </button>
-
-            {brandError && <p className="oc__brand-error">{brandError}</p>}
-
-            {brandOpen && (
-              <div className="oc__brand-list">
-                {brands.length === 0 && (
-                  <button
-                    type="button"
-                    className="oc__row oc__brand-new"
-                    onClick={() => {
-                      setBrandOpen(false)
-                      onOpenBrand()
-                    }}
-                  >
-                    <IconPlus /> Set up a brand
-                  </button>
-                )}
-                {brands.map((brand) => (
-                  <div className="oc__brand-row" key={brand.id}>
-                    {confirmBrand === brand.id ? (
-                      <>
-                        <span className="oc__brand-ask">Archive?</span>
-                        <button
-                          type="button"
-                          className="oc__brand-act"
-                          onClick={() => {
-                            setConfirmBrand(null)
-                            setBrandOpen(false)
-                            onArchiveBrand(brand.id)
-                          }}
-                        >
-                          Yes
-                        </button>
-                        <button
-                          type="button"
-                          className="oc__brand-act oc__brand-act--quiet"
-                          onClick={() => setConfirmBrand(null)}
-                        >
-                          No
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          className={['oc__brand-pick', brand.current ? 'is-current' : ''].join(' ').trim()}
-                          onClick={() => {
-                            setBrandOpen(false)
-                            if (!brand.current) onSelectBrand(brand.id)
-                          }}
-                        >
-                          <span className="oc__brand-tick" aria-hidden="true">
-                            {brand.current ? '✓' : ''}
-                          </span>
-                          {brand.name}
-                        </button>
-                        <button
-                          type="button"
-                          className="oc__brand-x"
-                          onClick={() => setConfirmBrand(brand.id)}
-                          aria-label={`Archive ${brand.name}`}
-                          title={`Archive ${brand.name}`}
-                        >
-                          ×
-                        </button>
-                      </>
-                    )}
-                  </div>
-                ))}
-
-                {brands.length > 0 && (
-                  <button
-                    type="button"
-                    className="oc__row oc__brand-new"
-                    onClick={() => {
-                      setBrandOpen(false)
-                      onNewBrand()
-                    }}
-                  >
-                    <IconPlus /> New brand
-                  </button>
-                )}
-
-                <button
-                  type="button"
-                  className="oc__brand-more"
-                  onClick={() => setArchivedOpen((open) => !open)}
-                >
-                  Show archived
-                </button>
-                {archivedOpen &&
-                  archivedBrands.map((brand) => (
-                    <div className="oc__brand-row" key={brand.id}>
-                      <span className="oc__brand-pick is-muted">{brand.name}</span>
-                      <button
-                        type="button"
-                        className="oc__brand-act"
-                        onClick={() => {
-                          setBrandOpen(false)
-                          onRestoreBrand(brand.id)
-                        }}
-                      >
-                        Restore
-                      </button>
-                    </div>
-                  ))}
-                {archivedOpen && archivedBrands.length === 0 && (
-                  <p className="oc__brand-empty">No archived brands.</p>
-                )}
-              </div>
-            )}
-          </div>
-
-          <button type="button" className="oc__row" onClick={() => nav(onOpenJobs)}>
-            <IconClock /> Jobs
-          </button>
-          <button type="button" className="oc__row" onClick={() => nav(onOpenDrafts)}>
-            <IconDraft /> Drafts
-          </button>
-          <button type="button" className="oc__row" onClick={() => nav(onOpenCalendar)}>
-            <IconCalendar /> Calendar
-          </button>
-          <button type="button" className="oc__row" onClick={() => nav(onOpenConnections)}>
-            <IconPlug /> Connections
-          </button>
-          <button type="button" className="oc__row" onClick={() => nav(onOpenBrand)}>
-            <IconBrand /> Brand
-          </button>
-          <a className="oc__row" href="/network">
-            <IconNetwork /> Ad network <span className="oc__beta">Beta</span>
-          </a>
         </nav>
 
         {pinned && (
@@ -676,7 +416,6 @@ export function OfficeChat({
               {conversation.title}
             </button>
           ))}
-          {named.length > 1 && recents.length === 0 && <p className="oc__hint">No chat matches that.</p>}
         </div>
 
         <div className="oc__foot">

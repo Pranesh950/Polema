@@ -1599,22 +1599,11 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
           }}
           onOpenJobs={openJobs}
           jobCards={jobCards}
-          onOpenDrafts={openDrafts}
-          onOpenCalendar={openCalendar}
           onOpenDraft={openDraftById}
-          onOpenConnections={openConnections}
           onOpenBrand={openBrand}
-          brands={brandList.map((row) => ({ id: row.id, name: row.name, current: row.current }))}
-          archivedBrands={archivedList.map((row) => ({ id: row.id, name: row.name }))}
-          currentBrand={brand?.name ?? ''}
           firstRun={firstRun}
           hasBrand={Boolean(brand)}
           starter={starter}
-          brandError={brandError}
-          onSelectBrand={(id) => void pickBrand(id)}
-          onNewBrand={openNewBrand}
-          onArchiveBrand={(id) => void archiveBrand(id)}
-          onRestoreBrand={(id) => void restoreBrandRow(id)}
           draftCards={draftCards}
           onUpload={(file) => void uploadClip(file)}
         />
