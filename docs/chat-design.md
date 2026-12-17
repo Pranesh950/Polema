@@ -44,17 +44,17 @@ One scale, nothing else.
 
 Washes are ink at 6% (hover, chips, search field). No other colour.
 
-No cards, no borders except the composer's 1 px hairline at 6% ink. No shadows, gradients, blur, glow or emoji. Motion is 120–180 ms ease-out, on hover and focus only.
+No cards and no borders. The composer is a flat row, not a box. No shadows, gradients, blur, glow or emoji. Motion is 140–160 ms ease-out, on hover and focus only.
 
 ## Parts
 
-- **Sidebar** — peach, 30 px rows, 18 px single-stroke icons, 11 px tracked labels. It holds the wordmark, New, Search, Office, Ad network, Pinned, Recents, the plan line and the account. A row shows only a real chat title, never "New chat", and the list never repeats one. It is the quiet frame.
-- **Empty state** — air above, the 34 px Archivo greeting, one quiet line, the composer, three plain text pills. It should read as a page, not a dashboard.
+- **Sidebar** — peach, 30 px rows, 18 px single-stroke icons. It holds the wordmark, New, Search, Office, the brand switcher, Jobs, Drafts, Calendar, Connections, Brand, Ad network, the chat list, the plan line and the account. The chat list has no group labels; Beta is plain text, not a pill. A row shows only a real chat title, never "New chat", and the list never repeats one. It is the quiet frame.
+- **Empty state** — air above, the 34 px Archivo greeting, one quiet line, two plain start lines, the composer, and three suggestion pills. It should read as a page, not a dashboard.
 - **Suggestion chips** — 6% ink wash, pill, no border. One click fills the composer.
-- **Messages** — the user is a right-aligned peach pill at 15 px, 12 px padding, 10 px radius, 16 px above the answer. The agent is the full column: Archivo name at 13 px/600, a muted run line, then text.
-- **Thread header** — 44 px, page colour, the chat title at 13 px and the account avatar. It fades in when the thread scrolls; on a phone it stays visible, with the menu button beside the title.
+- **Messages** — the user is a right-aligned peach pill at 15 px, 12 px padding, 10 px radius, 16 px above the answer. The agent's name and role appear once at the top of the thread; later answers are the full column, with a muted run line when steps ran.
+- **Thread header** — 44 px, page colour, the chat title at 13 px. It fades in when the thread scrolls; on a phone it stays visible, with the menu button beside the title.
 - **Action marks** — 16 px at 55% ink in 28 px boxes, 8 px apart. They appear on hover on a desktop and stay at 40% on a touch screen.
-- **Composer** — 16 px radius, one hairline, lime focus ring at 30%. The square send button is quiet until there is text, then lime.
+- **Composer** — a flat row with no box or border: attach button, input and send button. A lime ring shows focus. The square send button is quiet until there is text, then lime.
 - **Run line** — unchanged behaviour. One 12 px muted line; the live mark is a lime dot; the steps open in order under it.
-- **Deliverables** — a plain list of titles and dates, hidden when there are none. No thumbnails and no cards, so the page stays flat.
+- **Deliverables** — a plain list of titles and dates, hidden when there are none. Job and draft rows under an answer are plain rows, not cards. A document opened in the chat sits on the page with no border. No thumbnails, so the page stays flat.
 - **Phone at 390** — the sidebar is a drawer with the same 10 px radius controls. The menu button is the only chrome on top. Nothing scrolls sideways.

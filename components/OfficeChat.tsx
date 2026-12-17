@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChatActions } from '@/components/ChatActions'
 import { Rich } from '@/components/Rich'
 import { channelLabel } from '@/lib/drafts'
-import { talkingAs } from '@/lib/brands'
 
 type ChatMsg = {
   id: string
@@ -145,14 +144,6 @@ function IconNetwork() {
       <circle cx="5" cy="18" r="2" />
       <circle cx="19" cy="18" r="2" />
       <path d="M6.6 7.2l3.4 3.2M17.4 7.2L14 10.4M6.6 16.8L10 13.6M17.4 16.8L14 13.6" />
-    </svg>
-  )
-}
-
-function IconChat() {
-  return (
-    <svg viewBox="0 0 24 24" width="18" height="18" {...S} aria-hidden="true">
-      <path d="M20 15a2 2 0 0 1-2 2H9l-4 3.5V6a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2z" />
     </svg>
   )
 }
@@ -376,7 +367,6 @@ export function OfficeChat({
   }
 
   const composer = (
-    <>
     <form
       className="oc__composer"
       onSubmit={(event) => {
@@ -387,6 +377,15 @@ export function OfficeChat({
       <label className="sr-only" htmlFor="oc-input">
         Message {name}
       </label>
+      <button
+        type="button"
+        className="oc__tool"
+        onClick={() => file.current?.click()}
+        aria-label="Add a clip"
+        title="Add a clip"
+      >
+        <IconPlus />
+      </button>
       <textarea
         id="oc-input"
         ref={area}
@@ -405,75 +404,39 @@ export function OfficeChat({
           }
         }}
       />
-
-      <div className="oc__bar">
-        <button
-          type="button"
-          className="oc__tool"
-          onClick={() => file.current?.click()}
-          aria-label="Add a clip"
-          title="Add a clip"
-        >
-          <IconPlus />
+      {busy ? (
+        <button type="button" className="oc__tool" onClick={onStop} aria-label="Stop the answer" title="Stop">
+          <IconStop />
         </button>
-
-        <div className="oc__bar-right">
-          <button
-            type="button"
-            className="oc__tool oc__tool--tiny"
-            onClick={onOpenStudio}
-            aria-label="Open the studio"
-            title="Studio"
-          >
-            <IconChevron />
-          </button>
-          {busy ? (
-            <button type="button" className="oc__tool" onClick={onStop} aria-label="Stop the answer" title="Stop">
-              <IconStop />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              className={draft.trim() ? 'oc__send oc__send--on' : 'oc__send'}
-              disabled={!draft.trim()}
-              aria-label="Send the message"
-              title="Send"
-            >
-              <IconSend />
-            </button>
-          )}
-        </div>
-      </div>
-    </form>
-    <p className="oc__brand-line">
-      {talkingAs(currentBrand)}
-      {!hasBrand && (
-        <button type="button" className="oc__brand-line-action" onClick={onOpenBrand}>
-          Set up brand
+      ) : (
+        <button
+          type="submit"
+          className={draft.trim() ? 'oc__send oc__send--on' : 'oc__send'}
+          disabled={!draft.trim()}
+          aria-label="Send the message"
+          title="Send"
+        >
+          <IconSend />
         </button>
       )}
-    </p>
-    </>
+    </form>
   )
 
   const guidedStart = (
     <div className="oc__start">
-      <p className="oc__start-title">Start here</p>
       <div className="oc__start-row">
-        <span className="oc__start-num" aria-hidden="true">1</span>
         <span className="oc__start-text">
           {hasBrand ? 'Your brand is set. Edit it any time.' : 'Set your brand so the writing sounds like you.'}
         </span>
-        <button type="button" className="oc__chip" onClick={onOpenBrand}>
+        <button type="button" className="oc__start-action" onClick={onOpenBrand}>
           {hasBrand ? 'Edit brand' : 'Set up brand'}
         </button>
       </div>
       <div className="oc__start-row">
-        <span className="oc__start-num" aria-hidden="true">2</span>
         <span className="oc__start-text">Try one ask. The CMO writes a draft you can edit.</span>
         <button
           type="button"
-          className="oc__chip"
+          className="oc__start-action"
           onClick={() => suggest('Write a launch email for our first customers and save it as a draft.')}
           disabled={!hasBrand}
           title={hasBrand ? undefined : 'Set your brand first'}
@@ -489,9 +452,6 @@ export function OfficeChat({
       <button type="button" className="oc__meta-chip" onClick={onOpenStudio}>
         Studio <IconChevron />
       </button>
-      <p className="oc__meta-model">
-        <b>{name}</b> <span>CMO</span>
-      </p>
     </div>
   )
 
@@ -533,7 +493,7 @@ export function OfficeChat({
           <button type="button" className="oc__row" onClick={() => nav(onOpenOffice)}>
             <IconOffice /> Office
           </button>
-          <div className="oc__brand">
+          <div className="oc__brand-switch">
             <button
               type="button"
               className={['oc__row', 'oc__brand-toggle', brandOpen ? 'is-open' : ''].join(' ').trim()}
@@ -685,11 +645,8 @@ export function OfficeChat({
           </a>
         </nav>
 
-        <div className="oc__group">
-          <p className="oc__group-label">
-            Pinned <IconChevron />
-          </p>
-          {pinned ? (
+        {pinned && (
+          <div className="oc__group">
             <button
               type="button"
               className={pinned.id === activeId ? 'oc__pin oc__pin--on' : 'oc__pin'}
@@ -698,20 +655,12 @@ export function OfficeChat({
                 setDrawer(false)
               }}
             >
-              <IconChat />
-              <span>{pinned.title}</span>
+              {pinned.title}
             </button>
-          ) : (
-            <p className="oc__hint">Pin a chat to keep it here.</p>
-          )}
-        </div>
+          </div>
+        )}
 
         <div className="oc__group oc__group--grow">
-          {recents.length > 0 && (
-            <p className="oc__group-label">
-              Recents <IconChevron />
-            </p>
-          )}
           {named.length === 0 && <p className="oc__hint">No chats yet.</p>}
           {recents.map((conversation) => (
             <button
@@ -735,9 +684,6 @@ export function OfficeChat({
             Free office · <a href="/?from=office">Upgrade</a>
           </p>
           <div className="oc__account-row">
-            <span className="oc__avatar" aria-hidden="true">
-              {company.slice(0, 1).toUpperCase()}
-            </span>
             <span className="oc__company">{company}</span>
             <button type="button" className="oc__icon" onClick={() => nav(onOpenSettings)} aria-label="Open settings">
               <IconGear />
@@ -753,9 +699,6 @@ export function OfficeChat({
           <header className="oc__top">
             <button type="button" className="oc__menu" onClick={() => setDrawer(true)} aria-label="Open the menu">
               <IconMenu />
-            </button>
-            <button type="button" className="oc__avatar oc__avatar--btn" onClick={onOpenSettings} aria-label="Open settings">
-              {company.slice(0, 1).toUpperCase()}
             </button>
           </header>
         )}
@@ -831,19 +774,17 @@ export function OfficeChat({
                 <IconMenu />
               </button>
               <p className="oc__title">{activeTitle}</p>
-              <button type="button" className="oc__avatar oc__avatar--btn" onClick={onOpenSettings} aria-label="Open settings">
-                {company.slice(0, 1).toUpperCase()}
-              </button>
             </header>
             <div className="oc__thread" ref={scroll} onScroll={onScroll}>
               <div className="oc__col">
-                {groups.map((group) => (
+                {groups.map((group, groupIndex) => (
                   <div key={group.items[0].id} className={`oc__turn oc__turn--${group.author}`}>
-                    {group.author === 'agent' && (
-                      <p className="oc__who">
-                        {name} <span>CMO</span>
-                      </p>
-                    )}
+                    {group.author === 'agent' &&
+                      !groups.slice(0, groupIndex).some((item) => item.author === 'agent') && (
+                        <p className="oc__who">
+                          {name} <span>CMO</span>
+                        </p>
+                      )}
                     {group.author === 'agent' && renderTrace?.(group.items[0].id)}
                     {group.items.map((message) =>
                       group.author === 'you' ? (
@@ -880,7 +821,6 @@ export function OfficeChat({
                                 <button key={job.id} type="button" className="oc__jobcard" onClick={onOpenJobs}>
                                   <span className="oc__jobcard-title">{job.title}</span>
                                   <span className="oc__jobcard-meta">{job.when}</span>
-                                  <IconChevron />
                                 </button>
                               ))}
                             </div>
@@ -896,7 +836,6 @@ export function OfficeChat({
                                 >
                                   <span className="oc__jobcard-title">{draft.title}</span>
                                   <span className="oc__jobcard-meta">{channelLabel(draft.channel)} · Draft</span>
-                                  <IconChevron />
                                 </button>
                               ))}
                             </div>
@@ -911,9 +850,11 @@ export function OfficeChat({
 
                 {busy && (
                   <div className="oc__turn oc__turn--agent">
-                    <p className="oc__who">
-                      {name} <span>CMO</span>
-                    </p>
+                    {!messages.some((message) => message.author === 'agent') && (
+                      <p className="oc__who">
+                        {name} <span>CMO</span>
+                      </p>
+                    )}
                     <p className="oc__working">
                       <i aria-hidden="true" />
                       Reading your brief and writing…
