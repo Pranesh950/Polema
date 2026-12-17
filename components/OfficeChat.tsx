@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChatActions } from '@/components/ChatActions'
 import { Rich } from '@/components/Rich'
+import { RunProgress, type LiveWork, type TeamAgent } from '@/components/RunProgress'
 import { channelLabel } from '@/lib/drafts'
 
 type ChatMsg = {
@@ -21,6 +22,8 @@ type Props = {
   conversations: Conversation[]
   activeId: string | null
   busy: boolean
+  live?: LiveWork | null
+  team: TeamAgent[]
   queued: { id: string; text: string }[]
   onRemoveQueued: (id: string) => void
   onReorderQueued: (fromId: string, toId: string) => void
@@ -191,6 +194,8 @@ export function OfficeChat({
   conversations,
   activeId,
   busy,
+  live,
+  team,
   queued,
   onRemoveQueued,
   onReorderQueued,
@@ -688,13 +693,19 @@ export function OfficeChat({
                         {name} <span>CMO</span>
                       </p>
                     )}
-                    <p className="oc__working">
-                      <i aria-hidden="true" />
-                      Reading your brief and writing…
-                    </p>
-                    <p className="sr-only" role="status" aria-live="polite">
-                      Reading your brief and writing
-                    </p>
+                    {live ? (
+                      <RunProgress live={live} agents={team} />
+                    ) : (
+                      <>
+                        <p className="oc__working">
+                          <i aria-hidden="true" />
+                          Reading your brief and writing…
+                        </p>
+                        <p className="sr-only" role="status" aria-live="polite">
+                          Reading your brief and writing
+                        </p>
+                      </>
+                    )}
                   </div>
                 )}
 

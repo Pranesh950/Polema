@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { AgentSprite } from '@/components/AgentSprite'
 import { OfficeChat } from '@/components/OfficeChat'
 import { RunTrace } from '@/components/RunTrace'
+import type { LiveWork, TeamAgent } from '@/components/RunProgress'
 import { OfficeRadio } from '@/components/OfficeRadio'
 import { Onboarding } from '@/components/Onboarding'
 import { PixelOffice, SPOTS } from '@/components/PixelOffice'
@@ -142,6 +143,76 @@ async function call(payload: Record<string, unknown>, signal?: AbortSignal): Pro
       signal,
     })
     return (await response.json()) as Result
+  } catch {
+    if (signal?.aborted) return { ok: false, aborted: true, error: 'Stopped.' }
+    return { ok: false, error: 'The office is not reachable right now.' }
+  }
+}
+
+type ProgressEvent = { key: string; label: string; agentId?: string }
+
+/** A chat turn streams real progress lines, then one final result line. */
+async function callChat(
+  payload: Record<string, unknown>,
+  signal: AbortSignal | undefined,
+  onProgress: (event: ProgressEvent) => void,
+): Promise<Result> {
+  try {
+    const response = await fetch('/api/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...payload, stream: true }),
+      signal,
+    })
+    if (!response.ok) {
+      const text = await response.text().catch(() => '')
+      try {
+        return JSON.parse(text) as Result
+      } catch {
+        return { ok: false, error: 'The office is not reachable right now.' }
+      }
+    }
+    if (!response.body) return (await response.json()) as Result
+
+    const reader = response.body.getReader()
+    const decoder = new TextDecoder()
+    let buffer = ''
+    let final: Result | null = null
+
+    const take = (line: string) => {
+      const trimmed = line.trim()
+      if (!trimmed) return
+      try {
+        const data = JSON.parse(trimmed) as Result & {
+          progress?: { key?: unknown; label?: unknown; agentId?: unknown }
+        }
+        if (data.progress && typeof data.progress === 'object') {
+          const key = typeof data.progress.key === 'string' ? data.progress.key : ''
+          const label = typeof data.progress.label === 'string' ? data.progress.label : ''
+          const agentId = typeof data.progress.agentId === 'string' ? data.progress.agentId : undefined
+          if (key && label) onProgress({ key, label, agentId })
+          return
+        }
+        if (typeof data.ok === 'boolean') final = data
+      } catch {
+        // Ignore a broken progress line; the final line carries the result.
+      }
+    }
+
+    while (true) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      let newline = buffer.indexOf('\n')
+      while (newline >= 0) {
+        take(buffer.slice(0, newline))
+        buffer = buffer.slice(newline + 1)
+        newline = buffer.indexOf('\n')
+      }
+    }
+    buffer += decoder.decode()
+    if (buffer.trim()) take(buffer)
+    return final ?? { ok: false, error: 'The office did not return an answer.' }
   } catch {
     if (signal?.aborted) return { ok: false, aborted: true, error: 'Stopped.' }
     return { ok: false, error: 'The office is not reachable right now.' }
@@ -369,6 +440,7 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
   const [chatError, setChatError] = useState('')
   const [failed, setFailed] = useState<{ id: string; text: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [live, setLive] = useState<LiveWork | null>(null)
   const [queuedPrompts, setQueuedPrompts] = useState<QueuedPrompt[]>([])
   const sendLock = useRef(false)
   const queueSeq = useRef(0)
@@ -403,6 +475,20 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
   )
 
   const cmo = useMemo(() => agents.find((agent) => agent.role === 'cmo') ?? null, [agents])
+  const team = useMemo<TeamAgent[]>(
+    () =>
+      agents.map((agent) => {
+        const role = ROLE_MAP[agent.role]
+        return {
+          id: agent.id,
+          name: agent.name,
+          role: agent.role,
+          title: role?.title ?? agent.role,
+          color: role?.color ?? '#f2e0ce',
+        }
+      }),
+    [agents],
+  )
   const specialists = useMemo(() => agents.filter((agent) => agent.role !== 'cmo'), [agents])
   const cmoConversations = useMemo(
     () =>
@@ -571,7 +657,9 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
       setActiveConversationId(conversation.id)
     }
 
+    const startedAt = Date.now()
     setBusy('chat')
+    setLive({ startedAt, activeAgentId: cmo.id, steps: [] })
     setWorking([cmo.id])
     setError('')
     setChatError('')
@@ -590,13 +678,33 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
 
     const controller = new AbortController()
     stopRef.current = controller
-    const result = await call(
+    const result = await callChat(
       { type: 'chat', agentId: cmo.id, conversationId, message: value },
       controller.signal,
+      (event) => {
+        setLive((prev) => {
+          const base = prev ?? { startedAt, activeAgentId: cmo.id, steps: [] }
+          const last = base.steps[base.steps.length - 1]
+          const agentId = event.agentId
+          if (last && last.key === event.key && last.label === event.label) {
+            if (!agentId || base.activeAgentId === agentId) return base
+            return { ...base, activeAgentId: agentId }
+          }
+          return {
+            ...base,
+            activeAgentId: agentId ?? base.activeAgentId,
+            steps: [
+              ...base.steps,
+              { key: event.key, label: event.label, agentId: agentId ?? base.activeAgentId ?? undefined },
+            ],
+          }
+        })
+      },
     )
     stopRef.current = null
     sendLock.current = false
     setBusy(null)
+    setLive(null)
 
     if (!result.ok) {
       // The message stays in the thread, dimmed, with Retry beside it.
@@ -1600,6 +1708,8 @@ export function Office({ data, initialPanel = null }: { data: OfficeData; initia
           conversations={cmoConversations}
           activeId={activeConversationId}
           busy={busy === 'chat'}
+          live={live}
+          team={team}
           queued={queuedPrompts}
           onRemoveQueued={removeQueuedPrompt}
           onReorderQueued={reorderQueuedPrompt}

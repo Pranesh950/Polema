@@ -130,6 +130,7 @@ export async function nanobotChat(input: {
   message: string
   office: NanobotOffice
   history?: { author: string; body: string }[]
+  onProgress?: (event: { key: string; label: string }) => void
 }): Promise<{ text: string; ms: number } | null> {
   if (!nanobotEnabled() || !CHAT_ID_RE.test(input.chatId)) return null
 
@@ -186,6 +187,12 @@ export async function nanobotChat(input: {
     let text = ''
     let settled = false
     let sent = false
+    let writing = false
+    const noteWriting = () => {
+      if (writing) return
+      writing = true
+      input.onProgress?.({ key: 'writing', label: 'Writing the answer' })
+    }
     let settleTimer: ReturnType<typeof setTimeout> | undefined
     let readyTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -252,6 +259,7 @@ export async function nanobotChat(input: {
           clearTimeout(settleTimer)
           settleTimer = undefined
         }
+        noteWriting()
         text += data.text
         return
       }
@@ -261,6 +269,7 @@ export async function nanobotChat(input: {
           clearTimeout(settleTimer)
           settleTimer = undefined
         }
+        noteWriting()
         if (!text) text = data.text
         return
       }
@@ -268,7 +277,10 @@ export async function nanobotChat(input: {
       if (data.event === 'stream_end') {
         // Tools and follow-up model segments can close one stream and continue
         // the turn, so a resuming segment must not settle the reply.
-        if (data.resuming || data.merge_next) return
+        if (data.resuming || data.merge_next) {
+          writing = false
+          return
+        }
         if (settleTimer) clearTimeout(settleTimer)
         settleTimer = setTimeout(() => {
           const trimmed = text.trim()

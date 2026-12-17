@@ -29,6 +29,9 @@ type HistoryMessage = {
   body: string
 }
 
+export type AiProgressEvent = { key: string; label: string; agentId?: string }
+export type AiProgress = (event: AiProgressEvent) => void
+
 export type Delegation = {
   agentId: string
   agentName: string
@@ -376,14 +379,19 @@ const browseAction = z.object({
 })
 
 /** Native web tools: search, fetch and a real browser, when configured. */
-function webToolset(): Tool[] {
+function webToolset(report?: (key: string, label: string) => void): Tool[] {
   return webTools().map((spec) => {
     if (spec.name === 'web_search') {
       return tool({
         name: 'web_search',
         description: spec.description,
         parameters: z.object({ query: z.string(), limit: z.number().min(1).max(8).optional() }),
-        execute: async ({ query, limit }) => safeWebTool('web_search', { query, limit }),
+        execute: async ({ query, limit }) => {
+          report?.('web-search', 'Searching the web')
+          const result = await safeWebTool('web_search', { query, limit })
+          report?.('web-search-done', 'Got the search results')
+          return result
+        },
       })
     }
     if (spec.name === 'fetch_page') {
@@ -391,14 +399,24 @@ function webToolset(): Tool[] {
         name: 'fetch_page',
         description: spec.description,
         parameters: z.object({ url: z.string() }),
-        execute: async ({ url }) => safeWebTool('fetch_page', { url }),
+        execute: async ({ url }) => {
+          report?.('web-fetch', 'Opening the page')
+          const result = await safeWebTool('fetch_page', { url })
+          report?.('web-fetch-done', 'Read the page')
+          return result
+        },
       })
     }
     return tool({
       name: 'browse_page',
       description: spec.description,
       parameters: z.object({ url: z.string(), actions: z.array(browseAction).max(12).optional() }),
-      execute: async ({ url, actions }) => safeWebTool('browse_page', { url, actions }),
+      execute: async ({ url, actions }) => {
+        report?.('web-browse', 'Browsing the page')
+        const result = await safeWebTool('browse_page', { url, actions })
+        report?.('web-browse-done', 'Finished browsing')
+        return result
+      },
     })
   })
 }
@@ -477,6 +495,7 @@ function buildAgent(
   mode: 'chat' | 'document',
   extra = '',
   tools: Tool[] = [],
+  onProgress?: AiProgress,
 ): Agent {
   const role = ROLE_MAP[person.role]
   const title = role?.title ?? 'Marketing specialist'
@@ -506,7 +525,10 @@ function buildAgent(
   return new Agent({
     name: `${person.name} · ${title}`,
     instructions,
-    tools: [...webToolset(), ...tools],
+    tools: [
+      ...webToolset((key, label) => onProgress?.({ key, label, agentId: person.id })),
+      ...tools,
+    ],
     ...modelSettings(),
   })
 }
@@ -571,6 +593,7 @@ async function cmoReply(
     jobTools?: JobToolkit
     draftTools?: DraftToolkit
     brand?: BrandProfile | null
+    onProgress?: AiProgress
   },
   signal: AbortSignal,
 ): Promise<AiReply | null> {
@@ -604,6 +627,8 @@ async function cmoReply(
       input.company,
       'document',
       [companyFile(input.profile), brandText].filter(Boolean).join('\n\n'),
+      undefined,
+      input.onProgress,
     )
     const prompt = [
       `Brief from ${input.person.name}, the CMO at ${input.company}:`,
@@ -612,6 +637,11 @@ async function cmoReply(
       'Write the document for this brief now.',
     ].join('\n')
     const fallbackTitle = role.playbooks[0]?.title ?? `${role.title} brief`
+    input.onProgress?.({
+      key: 'specialist-write',
+      label: `${person.name} is writing ${fallbackTitle}`,
+      agentId: person.id,
+    })
 
     // Free routers occasionally answer with nothing; one retry is cheaper
     // than telling the user a handoff happened when no document exists.
@@ -628,8 +658,18 @@ async function cmoReply(
     }
 
     if (!doc) {
+      input.onProgress?.({
+        key: 'specialist-fail',
+        label: `${person.name} could not finish the brief`,
+        agentId: person.id,
+      })
       return `The document did not arrive. Tell the user in one line that ${person.name} could not finish it just now and they can ask again; do not say it is ready.`
     }
+    input.onProgress?.({
+      key: 'specialist-done',
+      label: `${person.name} wrote ${doc.title}`,
+      agentId: person.id,
+    })
     delegation = {
       agentId: person.id,
       agentName: person.name,
@@ -655,7 +695,17 @@ async function cmoReply(
               .min(3)
               .describe('A specific brief: what to produce, for whom, and any constraints.'),
           }),
-          execute: async ({ role: roleSlug, brief }) => handOff(roleSlug, brief),
+          execute: async ({ role: roleSlug, brief }) => {
+            const person = hired.find((item) => item.role === roleSlug)
+            if (person) {
+              input.onProgress?.({
+                key: 'handoff',
+                label: `Handing the brief to ${person.name}`,
+                agentId: person.id,
+              })
+            }
+            return handOff(roleSlug, brief)
+          },
         }),
       ]
     : []
@@ -681,6 +731,11 @@ async function cmoReply(
           timezone: z.string().optional().describe('An IANA zone, for example Europe/London. Default UTC.'),
         }),
         execute: async ({ title, instruction, role, cadence, times, timezone }) => {
+          input.onProgress?.({
+            key: 'job-start',
+            label: 'Creating a scheduled job',
+            agentId: input.person.id,
+          })
           try {
             const made = await jobTools.create({
               title: stripEmDashes(title),
@@ -691,12 +746,22 @@ async function cmoReply(
               timezone,
             })
             createdJobs.push(...made)
+            input.onProgress?.({
+              key: 'job-done',
+              label: made.length === 1 ? `Created job: ${made[0].title}` : `Created ${made.length} jobs`,
+              agentId: input.person.id,
+            })
             return [
               `Created ${made.length} job${made.length === 1 ? '' : 's'}:`,
               ...made.map((job) => `- ${job.title} - ${job.when} - next ${zonedWords(job.nextRunAt, timezone || 'UTC')}`),
               'Read every time and the timezone back to the owner in plain words before you say it is done.',
             ].join('\n')
           } catch (error) {
+            input.onProgress?.({
+              key: 'job-fail',
+              label: 'Could not create the job',
+              agentId: input.person.id,
+            })
             return `The job was not created: ${error instanceof Error ? error.message : 'unknown error'}`
           }
         },
@@ -709,25 +774,48 @@ async function cmoReply(
           job: z.string().optional().describe('The job to change: a title part, an id, or a time such as "9am".'),
         }),
         execute: async ({ action, job }) => {
+          const who = input.person.id
+          const startLabel =
+            action === 'list'
+              ? 'Checking your jobs'
+              : action === 'delete'
+                ? 'Deleting a job'
+                : action === 'pause'
+                  ? 'Pausing a job'
+                  : 'Resuming a job'
+          input.onProgress?.({ key: 'jobs', label: startLabel, agentId: who })
           try {
             const jobs = await jobTools.list()
             if (action === 'list') {
+              input.onProgress?.({ key: 'jobs-done', label: 'Checked your jobs', agentId: who })
               if (!jobs.length) return 'There are no jobs yet.'
               return ['Jobs:', ...jobs.map((item) => `- ${jobLine(item)}${item.status === 'paused' ? ' (paused)' : ''}`)].join('\n')
             }
             const found = matchJob(jobs, String(job ?? ''))
             if (!found) {
+              input.onProgress?.({ key: 'jobs-done', label: 'No matching job found', agentId: who })
               return `No job matched "${job ?? ''}". Jobs: ${jobs.map((item) => item.title).join(', ') || 'none'}.`
             }
             if (action === 'delete') {
               const done = await jobTools.remove(found.id)
+              input.onProgress?.({
+                key: 'jobs-done',
+                label: done ? `Deleted job: ${found.title}` : 'Could not delete the job',
+                agentId: who,
+              })
               return done ? `Deleted "${found.title}".` : `"${found.title}" could not be deleted.`
             }
             const done = await jobTools.setStatus(found.id, action === 'pause' ? 'paused' : 'active')
+            input.onProgress?.({
+              key: 'jobs-done',
+              label: done ? `${action === 'pause' ? 'Paused' : 'Resumed'} job: ${found.title}` : 'Could not change the job',
+              agentId: who,
+            })
             return done
               ? `${action === 'pause' ? 'Paused' : 'Resumed'} "${found.title}" (${cadenceWords(found)}).`
               : `"${found.title}" did not change.`
           } catch (error) {
+            input.onProgress?.({ key: 'jobs-done', label: 'Could not update your jobs', agentId: who })
             return `That did not work: ${error instanceof Error ? error.message : 'unknown error'}`
           }
         },
@@ -751,6 +839,7 @@ async function cmoReply(
             .describe('Where it would go if the owner posts it.'),
         }),
         execute: async ({ title, body, channel }) => {
+          input.onProgress?.({ key: 'draft-start', label: 'Saving the draft', agentId: input.person.id })
           try {
             const draft = await draftTools.save({
               title: stripEmDashes(title),
@@ -758,8 +847,18 @@ async function cmoReply(
               channel,
             })
             createdDrafts.push({ id: draft.id, title: draft.title, channel: draft.channel })
+            input.onProgress?.({
+              key: 'draft-done',
+              label: `Saved draft: ${draft.title}`,
+              agentId: input.person.id,
+            })
             return `Saved "${draft.title}" as a draft (${channelLabel(draft.channel)}). Tell the owner in one line that it is in Drafts, and that nothing was sent. Do not mention placeholders; the draft is ready to copy. If a link is still missing, ask for it in one plain sentence.`
           } catch (error) {
+            input.onProgress?.({
+              key: 'draft-fail',
+              label: 'Could not save the draft',
+              agentId: input.person.id,
+            })
             return `The draft was not saved: ${error instanceof Error ? error.message : 'unknown error'}`
           }
         },
@@ -781,8 +880,10 @@ async function cmoReply(
     'chat',
     [companyFile(input.profile), roster, jobLineText, draftLineText, brandText].filter(Boolean).join('\n\n'),
     tools,
+    input.onProgress,
   )
 
+  input.onProgress?.({ key: 'model', label: 'Thinking with the model', agentId: input.person.id })
   const result = await run(
     agent,
     [
@@ -812,6 +913,11 @@ async function cmoReply(
       ]
         .filter(Boolean)
         .join('\n')
+      input.onProgress?.({
+        key: 'handoff',
+        label: `Handing the brief to ${person.name}`,
+        agentId: person.id,
+      })
       await handOff(targetRole, brief)
       const now = delegation as Delegation | null
       if (now) {
@@ -939,6 +1045,7 @@ export async function aiChat(input: {
   brand?: BrandProfile | null
   /** A tool turn gets a shorter budget so a fallback can still run. */
   budget?: number
+  onProgress?: AiProgress
 }): Promise<AiReply | null> {
   return attempt(async (signal) => {
     if (input.person.role === 'cmo') return cmoReply(input, signal)
@@ -948,7 +1055,10 @@ export async function aiChat(input: {
       input.company,
       'chat',
       [companyFile(input.profile), brandPrompt(input.brand)].filter(Boolean).join('\n\n'),
+      undefined,
+      input.onProgress,
     )
+    input.onProgress?.({ key: 'model', label: 'Thinking with the model', agentId: input.person.id })
     const result = await run(
       agent,
       [

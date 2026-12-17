@@ -127,6 +127,534 @@ const BRAND_NUDGE_TEXT =
   'Tip: when you have a minute, add your brand name, audience and voice so future drafts sound more like you.'
 const BRAND_NUDGE_AFTER = 4
 
+type ProgressEvent = { key: string; label: string; agentId?: string }
+type ProgressEmit = (event: ProgressEvent) => void
+
+/** One chat turn. It can report real progress through `emit` while it works. */
+async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise<NextResponse> {
+  const sql = db()
+  const me = await currentUser()
+  if (!me) return bad('Your session expired. Log in again.', 401)
+
+  const message = String(payload.message ?? '').trim().slice(0, 2000)
+  if (message.length < 2) return bad('Write a little more than that.')
+
+  const agentId = String(payload.agentId ?? '')
+  if (!UUID_RE.test(agentId)) return bad('That desk is empty.', 404)
+
+  const agents = await sql`
+    select id, role, name from agents
+    where id = ${agentId} and user_id = ${me.id}
+    limit 1
+  `
+  const agent = agents[0]
+  if (!agent) return bad('That desk is empty.', 404)
+
+  // Drafts and jobs need a brand row. If the owner has none, make a quiet
+  // default so writing never stops at a brand setup gate.
+  const useJobRuntime = JOBS_RE.test(message)
+  const useDraftRuntime = DRAFTS_RE.test(message)
+  let current = await currentBrand(sql, me.id)
+  if (!current && (useJobRuntime || useDraftRuntime)) {
+    const brands = brandListStore(sql)
+    const made = await brands.create(me.id, { name: me.company }, new Date())
+    await brands.select(me.id, made.id)
+    current = made
+  }
+  // One brief for this turn: the CMO and any specialist it calls read it.
+  // It is the brand on screen, not another brand the owner also runs.
+  const brand = current
+  const brandId = current?.id ?? null
+
+  const requestedConversationId = String(payload.conversationId ?? '')
+  const existingConversations = UUID_RE.test(requestedConversationId)
+    ? await sql`
+        select id, title, nanobot_chat_id from conversations
+        where id = ${requestedConversationId} and user_id = ${me.id} and agent_id = ${agentId}
+        limit 1
+      `
+    : []
+  let conversation = existingConversations[0] as
+    | { id: string; title: string; nanobot_chat_id: string | null }
+    | undefined
+  if (!conversation) {
+    const created = await sql`
+      insert into conversations (user_id, agent_id, title)
+      values (${me.id}, ${agentId}, 'New chat')
+      returning id, title, nanobot_chat_id
+    `
+    conversation = created[0] as { id: string; title: string; nanobot_chat_id: string | null }
+  }
+  const conversationId = String(conversation.id)
+  const nanobotChatId =
+    conversation.nanobot_chat_id || `polema_${conversationId.replace(/-/g, '')}`
+  if (!conversation.nanobot_chat_id) {
+    await sql`
+      update conversations set nanobot_chat_id = ${nanobotChatId}
+      where id = ${conversationId} and user_id = ${me.id}
+    `
+  }
+
+  let body = ''
+  let delegate: Record<string, unknown> | null = null
+  let note: string | null = null
+  let usedAi = false
+  let aiMs: number | null = null
+  let handoff: { name: string; role: string; title: string } | null = null
+  let made: CreatedJob[] = []
+  let draftsMade: CreatedDraft[] = []
+  let action: { type: 'brand'; label: string } | null = null
+  const started = Date.now()
+  const historyRows = await sql`
+    select author, body from messages
+    where conversation_id = ${conversationId}
+    order by id desc
+    limit 12
+  `
+  const history = historyRows
+    .slice()
+    .reverse()
+    .map((row) => ({ author: String(row.author), body: String(row.body) }))
+
+  // The company file rides along with every turn. It is what turns generic
+  // marketing advice into work aimed at this company's buyer and stage.
+  const profileRows = await sql`
+    select website, sells, audience, pain, stage, goal, channels, budget, traction, voice, competitors, complete, updated_at
+    from office_profiles where user_id = ${me.id} limit 1
+  `
+  const profile = profileFromRow(profileRows[0])
+  emit({ key: 'read', label: 'Read your brief', agentId })
+
+  // The deployed nanobot is the CMO's brain when it is configured. Other
+  // desks still use the small Agents SDK (OpenRouter) + marketing skill
+  // pack, and the house replies below keep the office usable if either is
+  // down instead of turning a chat into a 500.
+  let modelLabel = 'OpenRouter'
+  // If the ask needs a real page, the tool runtime answers even when the
+  // nanobot is up: the nanobot cannot see the live web from this bridge.
+  const tools = toolStatus()
+  const useToolRuntime = RESEARCH_RE.test(message) && (tools.search || tools.fetch || tools.browser)
+  // A schedule ask goes to the tool runtime: the nanobot bridge has no job tools.
+  // A specialist ask goes to the tool runtime: the CMO must hand it off itself.
+  const useDelegateRuntime =
+    String(agent.role) === 'cmo' && (Boolean(suggestedRole(message)) || HANDOFF_RE.test(message))
+  const useTools = useToolRuntime || useJobRuntime || useDraftRuntime || useDelegateRuntime
+  if (useTools) emit({ key: 'tools', label: 'Preparing the team tools', agentId })
+  const jobTools =
+    String(agent.role) === 'cmo' && brandId ? jobToolkit(sql, me.id, brandId) : undefined
+  const draftTools =
+    String(agent.role) === 'cmo' && brandId ? draftToolkit(sql, me.id, brandId) : undefined
+
+
+  // A stalled nanobot turn used to wait out its deadline and then start a
+  // backup model, which is how one chat spent 109 s. The backup now starts
+  // after 45 s in the background and is dropped if nanobot answers first.
+  let hedge: { promise: Promise<AiReply | null>; cancel: () => void } | null = null
+  let hedgeMs: number | null = null
+  if (String(agent.role) === 'cmo' && nanobotEnabled() && aiEnabled() && !useTools && !body) {
+    const teamRows = await sql`select id, role, name from agents where user_id = ${me.id}`
+    hedge = delayed(HEDGE_DELAY_MS, async () => {
+      const startedAt = Date.now()
+      emit({ key: 'backup', label: 'Starting a backup model', agentId })
+      const answer = await aiChat({
+        person: { id: String(agent.id), role: String(agent.role), name: String(agent.name) },
+        company: me.company,
+        message,
+        history,
+        profile,
+        brand,
+        jobTools,
+        draftTools,
+        team: teamRows.map((row) => ({
+          id: String(row.id),
+          role: String(row.role),
+          name: String(row.name),
+        })),
+        onProgress: (event) => emit(event),
+      })
+      hedgeMs = Date.now() - startedAt
+      return answer
+    })
+  }
+  // Schedule, draft and web-tool asks need the Agent SDK tools, so nanobot
+  // must not answer them: it has no tool that writes a job or a draft.
+  if (String(agent.role) === 'cmo' && nanobotEnabled() && !useTools && !body) {
+    try {
+      // Nanobot keeps its own session per chat, but a brand-new thread has
+      // no idea which company it works for. Send a compact office brief,
+      // plus a digest of the other threads when this one is still empty.
+      const rosterRows = await sql`
+        select role, name from agents where user_id = ${me.id} order by hired_at asc
+      `
+      const recentRows = history.length === 0
+        ? await sql`
+            select author, body from messages
+            where agent_id = ${agentId} and conversation_id is distinct from ${conversationId}
+            order by id desc
+            limit 8
+          `
+        : []
+      const workRows = await sql`
+        select title from documents where user_id = ${me.id} order by created_at desc limit 8
+      `
+      const mediaRows = await sql`
+        select name from media where user_id = ${me.id} and complete = true order by created_at desc limit 6
+      `
+      emit({ key: 'model', label: 'Thinking with the model', agentId })
+      const nanobot = await nanobotChat({
+        chatId: nanobotChatId,
+        message,
+        history,
+        onProgress: (event) => emit({ ...event, agentId }),
+        office: {
+          company: me.company,
+          cmoName: String(agent.name),
+          profile,
+          work: workRows.map((row) => ({ title: String(row.title), kind: 'doc' })),
+          media: mediaRows.map((row) => String(row.name)),
+          team: rosterRows
+            .filter((row) => String(row.role) !== 'cmo')
+            .map((row) => ({
+              name: String(row.name),
+              title: ROLE_MAP[String(row.role)]?.title ?? String(row.role),
+            })),
+          recent: recentRows
+            .slice()
+            .reverse()
+            .map((row) => ({ author: String(row.author), body: String(row.body) })),
+        },
+      })
+      if (nanobot && !HANDOFF_ASK_RE.test(nanobot.text)) {
+        usedAi = true
+        modelLabel = 'Nanobot'
+        body = nanobot.text
+        aiMs = nanobot.ms
+        hedge?.cancel()
+      } else if (nanobot) {
+        console.warn('Nanobot reply asked for a handoff; using the tool runtime instead.')
+      }
+    } catch (error) {
+      console.error('Nanobot chat failed:', describeAiError(error))
+    }
+  }
+
+  if (!body && (hedge || aiEnabled())) {
+    try {
+      const aiStarted = Date.now()
+      let ai: AiReply | null = null
+      if (hedge) {
+        ai = await hedge.promise
+        aiMs = hedgeMs ?? Date.now() - aiStarted
+      } else {
+        const teamRows = await sql`select id, role, name from agents where user_id = ${me.id}`
+        ai = await aiChat({
+          person: { id: String(agent.id), role: String(agent.role), name: String(agent.name) },
+          company: me.company,
+          message,
+          history,
+          profile,
+          brand,
+          jobTools,
+          draftTools,
+          team: teamRows.map((row) => ({
+            id: String(row.id),
+            role: String(row.role),
+            name: String(row.name),
+          })),
+          budget: useJobRuntime ? 55_000 : 80_000,
+          onProgress: (event) => emit(event),
+        })
+        aiMs = Date.now() - aiStarted
+      }
+
+      if (ai) {
+        usedAi = true
+        modelLabel = useToolRuntime ? 'OpenRouter + web' : useDelegateRuntime ? 'OpenRouter + team' : 'OpenRouter'
+        body = ai.body
+        made = ai.createdJobs ?? []
+        draftsMade = ai.createdDrafts ?? []
+
+        if (ai.delegation) {
+          const { agentId: specialistId, agentName, role, title, body: docBody } = ai.delegation
+          handoff = { name: agentName, role: ROLE_MAP[role]?.title ?? role, title }
+          const inserted = await sql`
+            insert into documents (user_id, agent_id, title, kind, body)
+            values (${me.id}, ${specialistId}, ${title}, 'brief', ${docBody})
+            returning id, created_at
+          `
+          const note = `${agentName} picked up the brief from ${String(agent.name)} and pulled ${title}.`
+          await sql`
+            insert into messages (agent_id, author, body)
+            values (${specialistId}, 'agent', ${note})
+          `
+          delegate = {
+            agentId: specialistId,
+            role,
+            message: note,
+            doc: {
+              id: String(inserted[0].id),
+              agentId: specialistId,
+              title,
+              kind: 'brief',
+              body: docBody,
+              createdAt: new Date(String(inserted[0].created_at)).toISOString(),
+            },
+          }
+        }
+      }
+    } catch (error) {
+      console.error('AI chat failed:', describeAiError(error))
+    }
+  }
+
+  // The model can be slow, empty, or say "scheduled" without calling the
+  // tool. Read the schedule from the message and create the job, so the
+  // ask still lands and the reply matches what is really in Jobs.
+  if (useJobRuntime && jobTools && (!body || made.length === 0)) {
+    const manage = MANAGE_JOBS_RE.test(message)
+    const parsed = manage ? null : parseScheduleRequest(message)
+    if (parsed) {
+      try {
+        const existing = await jobTools.list()
+        const already = existing.find((job) => {
+          if (job.title !== parsed.title) return false
+          return parsed.times.some((time) => {
+            const [hour, minute] = time.split(':').map(Number)
+            return job.hour === hour && job.minute === minute
+          })
+        })
+        if (already) {
+          made = [
+            {
+              id: already.id,
+              title: already.title,
+              role: already.role,
+              when: `${cadenceWords(already)} (${already.timezone})`,
+              nextRunAt: already.nextRunAt,
+            },
+          ]
+          body = `The job is already set up: ${already.title}. Each run writes a draft for you to review. Nothing is posted or sent.`
+          note = 'The job was already there, so I did not make a second one.'
+        } else {
+          emit({ key: 'job-start', label: 'Creating a scheduled job', agentId })
+          const created = await jobTools.create(parsed)
+          made = created
+          emit({
+            key: 'job-done',
+            label: created.length === 1 ? `Created job: ${created[0].title}` : `Created ${created.length} jobs`,
+            agentId,
+          })
+          body = [
+            `I read the schedule in your message and set up ${created.length === 1 ? 'the job' : 'the jobs'}:`,
+            ...created.map((job) => `- ${job.title} - ${job.when}`),
+            'Each run writes a draft for you to review. Nothing is posted or sent.',
+          ].join('\n')
+          note = 'I read the schedule from your message and created it, so the reply matches Jobs.'
+        }
+      } catch (error) {
+        body = `I could not set that up: ${error instanceof Error ? error.message : 'unknown error'}.`
+      }
+    } else if (!body) {
+      body = 'I can set that up. Give me a day and a time, for example “every day at 09:00 UTC”.'
+    }
+  }
+
+  if (!body) {
+    const why = aiEnabled() ? aiFailures() : []
+    if (why.length) note = why.map((item) => `${item.provider}: ${item.message}`).join(' · ')
+
+    const needed = String(agent.role) === 'cmo' ? suggestedRole(message) : null
+    if (needed) {
+      const role = ROLE_MAP[needed]
+      const playbook = role?.playbooks[0]
+      const specialists = await sql`
+        select id, name from agents
+        where user_id = ${me.id} and role = ${needed}
+        limit 1
+      `
+      const specialist = specialists[0]
+
+      if (specialist && role && playbook) {
+        emit({
+          key: 'handoff',
+          label: `Handing the brief to ${String(specialist.name)}`,
+          agentId: String(specialist.id),
+        })
+        const built = buildPlaybook(playbook.id, {
+          company: me.company,
+          agentName: String(specialist.name),
+        })
+        if (built) {
+          const note = `${String(specialist.name)} picked up the brief from ${String(agent.name)} and pulled ${playbook.title}.`
+          const inserted = await sql`
+            insert into documents (user_id, agent_id, title, kind, body)
+            values (${me.id}, ${String(specialist.id)}, ${playbook.title}, ${playbook.id}, ${built.body})
+            returning id, created_at
+          `
+          await sql`
+            insert into messages (agent_id, author, body)
+            values (${String(specialist.id)}, 'agent', ${note})
+          `
+          emit({
+            key: 'specialist-done',
+            label: `${String(specialist.name)} pulled ${playbook.title}`,
+            agentId: String(specialist.id),
+          })
+          body = `I am handing this to ${String(specialist.name)}, our ${role.title}. ${String(specialist.name)} will pull ${playbook.title}.`
+          handoff = { name: String(specialist.name), role: role.title, title: playbook.title }
+          delegate = {
+            agentId: String(specialist.id),
+            role: needed,
+            message: note,
+            doc: {
+              id: String(inserted[0].id),
+              agentId: String(specialist.id),
+              title: playbook.title,
+              kind: playbook.id,
+              body: built.body,
+              createdAt: new Date(String(inserted[0].created_at)).toISOString(),
+            },
+          }
+        }
+      } else if (role) {
+        body = `This needs a ${role.title}, but that desk is not on the floor yet.`
+      }
+    }
+
+    if (!body) {
+      emit({ key: 'house', label: 'Writing a house reply', agentId })
+      body = reply({
+        roleSlug: String(agent.role),
+        message,
+        company: me.company,
+      })
+    }
+  }
+
+  // After a while, a quiet optional nudge. The reply is already written;
+  // the button opens the brand panel and the owner can ignore it.
+  const brandThinForWriting = !brand || brandEmpty(brand) || !brandComplete(brand)
+  if (brandThinForWriting && (WORK_RE.test(message) || useDraftRuntime || useJobRuntime)) {
+    const nudged = await sql`
+      select 1 from messages m
+      join conversations c on c.id = m.conversation_id
+      where c.user_id = ${me.id} and m.author = 'agent' and m.body like ${'%' + BRAND_NUDGE_TEXT + '%'}
+      limit 1
+    `
+    if (!nudged.length) {
+      const usageRows = await sql`
+        select count(*)::int as total from messages
+        where agent_id = ${agentId} and author = 'you'
+      `
+      const usedBefore = Number(usageRows[0]?.total ?? 0)
+      if (usedBefore >= BRAND_NUDGE_AFTER) {
+        body = `${body}\n\n${BRAND_NUDGE_TEXT}`
+        action = { type: 'brand', label: 'Set up brand' }
+      }
+    }
+  }
+
+  body = stripEmDashes(body)
+  emit({ key: 'saved', label: 'Saving to the thread' })
+
+  await sql`
+    insert into messages (agent_id, conversation_id, author, body)
+    values (${String(agent.id)}, ${conversationId}, 'you', ${message})
+  `
+  await sql`
+    insert into messages (agent_id, conversation_id, author, body)
+    values (${String(agent.id)}, ${conversationId}, 'agent', ${body})
+  `
+  await sql`
+    update conversations
+    set title = case when title = 'New chat' then ${message.slice(0, 60)} else title end,
+        updated_at = now()
+    where id = ${conversationId} and user_id = ${me.id}
+  `
+
+  const words = message.split(/\s+/).filter(Boolean).length
+  const trail: { key: string; label: string; detail?: string }[] = [
+    { key: 'read', label: 'Read your brief', detail: `${words} word${words === 1 ? '' : 's'}` },
+  ]
+  if (usedAi) {
+    trail.push({
+      key: 'model',
+      label: 'Reasoned with the model',
+      detail: aiMs === null ? modelLabel : `${(aiMs / 1000).toFixed(1)} s · ${modelLabel}`,
+    })
+  }
+  if (handoff) {
+    trail.push({ key: 'handoff', label: `Handed to ${handoff.name}`, detail: `${handoff.role} · “${handoff.title}”` })
+  }
+  if (!usedAi) {
+    trail.push({
+      key: 'house',
+      label: 'House reply',
+      detail: note ? 'the model did not answer' : 'no model connected',
+    })
+  }
+  trail.push({ key: 'saved', label: 'Saved to the thread' })
+
+  return ok({
+    body,
+    delegate,
+    note,
+    trail,
+    usedAi,
+    ms: Date.now() - started,
+    conversationId,
+    action,
+    created: made,
+    jobs: jobTools ? await jobTools.list() : [],
+    createdDrafts: draftsMade,
+    drafts: brandId ? await loadDrafts(sql, me.id, brandId) : [],
+  })
+}
+
+/** Stream real progress lines as NDJSON, then the final result. */
+function streamChat(payload: Payload): Response {
+  const encoder = new TextEncoder()
+  let open = true
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (value: Record<string, unknown>) => {
+        if (!open) return
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(value)}\n`))
+        } catch {
+          open = false
+        }
+      }
+      const emit: ProgressEmit = (event) => send({ progress: event })
+      try {
+        const response = await runChat(payload, emit)
+        const data = (await response.json()) as Record<string, unknown>
+        send(data)
+      } catch (error) {
+        console.error(`chat stream failed: ${dbFailureText(dbFailure(error))}`)
+        send({ ok: false, error: 'The office could not finish that just now. Try again.' })
+      } finally {
+        open = false
+        try {
+          controller.close()
+        } catch {
+          // The client closed the stream first.
+        }
+      }
+    },
+    cancel() {
+      open = false
+    },
+  })
+  return new Response(stream, {
+    headers: {
+      'Content-Type': 'application/x-ndjson; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      'X-Accel-Buffering': 'no',
+    },
+  })
+}
+
 export async function POST(request: Request) {
   let payload: Payload
   try {
@@ -321,457 +849,8 @@ export async function POST(request: Request) {
     }
 
     case 'chat': {
-      const me = await currentUser()
-      if (!me) return bad('Your session expired. Log in again.', 401)
-
-      const message = String(payload.message ?? '').trim().slice(0, 2000)
-      if (message.length < 2) return bad('Write a little more than that.')
-
-      const agentId = String(payload.agentId ?? '')
-      if (!UUID_RE.test(agentId)) return bad('That desk is empty.', 404)
-
-      const agents = await sql`
-        select id, role, name from agents
-        where id = ${agentId} and user_id = ${me.id}
-        limit 1
-      `
-      const agent = agents[0]
-      if (!agent) return bad('That desk is empty.', 404)
-
-      // Drafts and jobs need a brand row. If the owner has none, make a quiet
-      // default so writing never stops at a brand setup gate.
-      const useJobRuntime = JOBS_RE.test(message)
-      const useDraftRuntime = DRAFTS_RE.test(message)
-      let current = await currentBrand(sql, me.id)
-      if (!current && (useJobRuntime || useDraftRuntime)) {
-        const brands = brandListStore(sql)
-        const made = await brands.create(me.id, { name: me.company }, new Date())
-        await brands.select(me.id, made.id)
-        current = made
-      }
-      // One brief for this turn: the CMO and any specialist it calls read it.
-      // It is the brand on screen, not another brand the owner also runs.
-      const brand = current
-      const brandId = current?.id ?? null
-
-      const requestedConversationId = String(payload.conversationId ?? '')
-      const existingConversations = UUID_RE.test(requestedConversationId)
-        ? await sql`
-            select id, title, nanobot_chat_id from conversations
-            where id = ${requestedConversationId} and user_id = ${me.id} and agent_id = ${agentId}
-            limit 1
-          `
-        : []
-      let conversation = existingConversations[0] as
-        | { id: string; title: string; nanobot_chat_id: string | null }
-        | undefined
-      if (!conversation) {
-        const created = await sql`
-          insert into conversations (user_id, agent_id, title)
-          values (${me.id}, ${agentId}, 'New chat')
-          returning id, title, nanobot_chat_id
-        `
-        conversation = created[0] as { id: string; title: string; nanobot_chat_id: string | null }
-      }
-      const conversationId = String(conversation.id)
-      const nanobotChatId =
-        conversation.nanobot_chat_id || `polema_${conversationId.replace(/-/g, '')}`
-      if (!conversation.nanobot_chat_id) {
-        await sql`
-          update conversations set nanobot_chat_id = ${nanobotChatId}
-          where id = ${conversationId} and user_id = ${me.id}
-        `
-      }
-
-      let body = ''
-      let delegate: Record<string, unknown> | null = null
-      let note: string | null = null
-      let usedAi = false
-      let aiMs: number | null = null
-      let handoff: { name: string; role: string; title: string } | null = null
-      let made: CreatedJob[] = []
-      let draftsMade: CreatedDraft[] = []
-      let action: { type: 'brand'; label: string } | null = null
-      const started = Date.now()
-      const historyRows = await sql`
-        select author, body from messages
-        where conversation_id = ${conversationId}
-        order by id desc
-        limit 12
-      `
-      const history = historyRows
-        .slice()
-        .reverse()
-        .map((row) => ({ author: String(row.author), body: String(row.body) }))
-
-      // The company file rides along with every turn. It is what turns generic
-      // marketing advice into work aimed at this company's buyer and stage.
-      const profileRows = await sql`
-        select website, sells, audience, pain, stage, goal, channels, budget, traction, voice, competitors, complete, updated_at
-        from office_profiles where user_id = ${me.id} limit 1
-      `
-      const profile = profileFromRow(profileRows[0])
-
-      // The deployed nanobot is the CMO's brain when it is configured. Other
-      // desks still use the small Agents SDK (OpenRouter) + marketing skill
-      // pack, and the house replies below keep the office usable if either is
-      // down instead of turning a chat into a 500.
-      let modelLabel = 'OpenRouter'
-      // If the ask needs a real page, the tool runtime answers even when the
-      // nanobot is up: the nanobot cannot see the live web from this bridge.
-      const tools = toolStatus()
-      const useToolRuntime = RESEARCH_RE.test(message) && (tools.search || tools.fetch || tools.browser)
-      // A schedule ask goes to the tool runtime: the nanobot bridge has no job tools.
-      // A specialist ask goes to the tool runtime: the CMO must hand it off itself.
-      const useDelegateRuntime =
-        String(agent.role) === 'cmo' && (Boolean(suggestedRole(message)) || HANDOFF_RE.test(message))
-      const useTools = useToolRuntime || useJobRuntime || useDraftRuntime || useDelegateRuntime
-      const jobTools =
-        String(agent.role) === 'cmo' && brandId ? jobToolkit(sql, me.id, brandId) : undefined
-      const draftTools =
-        String(agent.role) === 'cmo' && brandId ? draftToolkit(sql, me.id, brandId) : undefined
-
-
-      // A stalled nanobot turn used to wait out its deadline and then start a
-      // backup model, which is how one chat spent 109 s. The backup now starts
-      // after 45 s in the background and is dropped if nanobot answers first.
-      let hedge: { promise: Promise<AiReply | null>; cancel: () => void } | null = null
-      let hedgeMs: number | null = null
-      if (String(agent.role) === 'cmo' && nanobotEnabled() && aiEnabled() && !useTools && !body) {
-        const teamRows = await sql`select id, role, name from agents where user_id = ${me.id}`
-        hedge = delayed(HEDGE_DELAY_MS, async () => {
-          const startedAt = Date.now()
-          const answer = await aiChat({
-            person: { id: String(agent.id), role: String(agent.role), name: String(agent.name) },
-            company: me.company,
-            message,
-            history,
-            profile,
-            brand,
-            jobTools,
-            draftTools,
-                          team: teamRows.map((row) => ({
-              id: String(row.id),
-              role: String(row.role),
-              name: String(row.name),
-            })),
-          })
-          hedgeMs = Date.now() - startedAt
-          return answer
-        })
-      }
-      // Schedule, draft and web-tool asks need the Agent SDK tools, so nanobot
-      // must not answer them: it has no tool that writes a job or a draft.
-      if (String(agent.role) === 'cmo' && nanobotEnabled() && !useTools && !body) {
-        try {
-          // Nanobot keeps its own session per chat, but a brand-new thread has
-          // no idea which company it works for. Send a compact office brief,
-          // plus a digest of the other threads when this one is still empty.
-          const rosterRows = await sql`
-            select role, name from agents where user_id = ${me.id} order by hired_at asc
-          `
-          const recentRows = history.length === 0
-            ? await sql`
-                select author, body from messages
-                where agent_id = ${agentId} and conversation_id is distinct from ${conversationId}
-                order by id desc
-                limit 8
-              `
-            : []
-          const workRows = await sql`
-            select title from documents where user_id = ${me.id} order by created_at desc limit 8
-          `
-          const mediaRows = await sql`
-            select name from media where user_id = ${me.id} and complete = true order by created_at desc limit 6
-          `
-          const nanobot = await nanobotChat({
-            chatId: nanobotChatId,
-            message,
-            history,
-            office: {
-              company: me.company,
-              cmoName: String(agent.name),
-              profile,
-              work: workRows.map((row) => ({ title: String(row.title), kind: 'doc' })),
-              media: mediaRows.map((row) => String(row.name)),
-              team: rosterRows
-                .filter((row) => String(row.role) !== 'cmo')
-                .map((row) => ({
-                  name: String(row.name),
-                  title: ROLE_MAP[String(row.role)]?.title ?? String(row.role),
-                })),
-              recent: recentRows
-                .slice()
-                .reverse()
-                .map((row) => ({ author: String(row.author), body: String(row.body) })),
-            },
-          })
-          if (nanobot && !HANDOFF_ASK_RE.test(nanobot.text)) {
-            usedAi = true
-            modelLabel = 'Nanobot'
-            body = nanobot.text
-            aiMs = nanobot.ms
-            hedge?.cancel()
-          } else if (nanobot) {
-            console.warn('Nanobot reply asked for a handoff; using the tool runtime instead.')
-          }
-        } catch (error) {
-          console.error('Nanobot chat failed:', describeAiError(error))
-        }
-      }
-
-      if (!body && (hedge || aiEnabled())) {
-        try {
-          const aiStarted = Date.now()
-          let ai: AiReply | null = null
-          if (hedge) {
-            ai = await hedge.promise
-            aiMs = hedgeMs ?? Date.now() - aiStarted
-          } else {
-            const teamRows = await sql`select id, role, name from agents where user_id = ${me.id}`
-            ai = await aiChat({
-              person: { id: String(agent.id), role: String(agent.role), name: String(agent.name) },
-              company: me.company,
-              message,
-              history,
-              profile,
-              brand,
-              jobTools,
-              draftTools,
-              team: teamRows.map((row) => ({
-                id: String(row.id),
-                role: String(row.role),
-                name: String(row.name),
-              })),
-              budget: useJobRuntime ? 55_000 : 80_000,
-            })
-            aiMs = Date.now() - aiStarted
-          }
-
-          if (ai) {
-            usedAi = true
-            modelLabel = useToolRuntime ? 'OpenRouter + web' : useDelegateRuntime ? 'OpenRouter + team' : 'OpenRouter'
-            body = ai.body
-            made = ai.createdJobs ?? []
-            draftsMade = ai.createdDrafts ?? []
-
-            if (ai.delegation) {
-              const { agentId: specialistId, agentName, role, title, body: docBody } = ai.delegation
-              handoff = { name: agentName, role: ROLE_MAP[role]?.title ?? role, title }
-              const inserted = await sql`
-                insert into documents (user_id, agent_id, title, kind, body)
-                values (${me.id}, ${specialistId}, ${title}, 'brief', ${docBody})
-                returning id, created_at
-              `
-              const note = `${agentName} picked up the brief from ${String(agent.name)} and pulled ${title}.`
-              await sql`
-                insert into messages (agent_id, author, body)
-                values (${specialistId}, 'agent', ${note})
-              `
-              delegate = {
-                agentId: specialistId,
-                role,
-                message: note,
-                doc: {
-                  id: String(inserted[0].id),
-                  agentId: specialistId,
-                  title,
-                  kind: 'brief',
-                  body: docBody,
-                  createdAt: new Date(String(inserted[0].created_at)).toISOString(),
-                },
-              }
-            }
-          }
-        } catch (error) {
-          console.error('AI chat failed:', describeAiError(error))
-        }
-      }
-
-      // The model can be slow, empty, or say "scheduled" without calling the
-      // tool. Read the schedule from the message and create the job, so the
-      // ask still lands and the reply matches what is really in Jobs.
-      if (useJobRuntime && jobTools && (!body || made.length === 0)) {
-        const manage = MANAGE_JOBS_RE.test(message)
-        const parsed = manage ? null : parseScheduleRequest(message)
-        if (parsed) {
-          try {
-            const existing = await jobTools.list()
-            const already = existing.find((job) => {
-              if (job.title !== parsed.title) return false
-              return parsed.times.some((time) => {
-                const [hour, minute] = time.split(':').map(Number)
-                return job.hour === hour && job.minute === minute
-              })
-            })
-            if (already) {
-              made = [
-                {
-                  id: already.id,
-                  title: already.title,
-                  role: already.role,
-                  when: `${cadenceWords(already)} (${already.timezone})`,
-                  nextRunAt: already.nextRunAt,
-                },
-              ]
-              body = `The job is already set up: ${already.title}. Each run writes a draft for you to review. Nothing is posted or sent.`
-              note = 'The job was already there, so I did not make a second one.'
-            } else {
-              const created = await jobTools.create(parsed)
-              made = created
-              body = [
-                `I read the schedule in your message and set up ${created.length === 1 ? 'the job' : 'the jobs'}:`,
-                ...created.map((job) => `- ${job.title} - ${job.when}`),
-                'Each run writes a draft for you to review. Nothing is posted or sent.',
-              ].join('\n')
-              note = 'I read the schedule from your message and created it, so the reply matches Jobs.'
-            }
-          } catch (error) {
-            body = `I could not set that up: ${error instanceof Error ? error.message : 'unknown error'}.`
-          }
-        } else if (!body) {
-          body = 'I can set that up. Give me a day and a time, for example “every day at 09:00 UTC”.'
-        }
-      }
-
-      if (!body) {
-        const why = aiEnabled() ? aiFailures() : []
-        if (why.length) note = why.map((item) => `${item.provider}: ${item.message}`).join(' · ')
-
-        const needed = String(agent.role) === 'cmo' ? suggestedRole(message) : null
-        if (needed) {
-          const role = ROLE_MAP[needed]
-          const playbook = role?.playbooks[0]
-          const specialists = await sql`
-            select id, name from agents
-            where user_id = ${me.id} and role = ${needed}
-            limit 1
-          `
-          const specialist = specialists[0]
-
-          if (specialist && role && playbook) {
-            const built = buildPlaybook(playbook.id, {
-              company: me.company,
-              agentName: String(specialist.name),
-            })
-            if (built) {
-              const note = `${String(specialist.name)} picked up the brief from ${String(agent.name)} and pulled ${playbook.title}.`
-              const inserted = await sql`
-                insert into documents (user_id, agent_id, title, kind, body)
-                values (${me.id}, ${String(specialist.id)}, ${playbook.title}, ${playbook.id}, ${built.body})
-                returning id, created_at
-              `
-              await sql`
-                insert into messages (agent_id, author, body)
-                values (${String(specialist.id)}, 'agent', ${note})
-              `
-              body = `I am handing this to ${String(specialist.name)}, our ${role.title}. ${String(specialist.name)} will pull ${playbook.title}.`
-              handoff = { name: String(specialist.name), role: role.title, title: playbook.title }
-              delegate = {
-                agentId: String(specialist.id),
-                role: needed,
-                message: note,
-                doc: {
-                  id: String(inserted[0].id),
-                  agentId: String(specialist.id),
-                  title: playbook.title,
-                  kind: playbook.id,
-                  body: built.body,
-                  createdAt: new Date(String(inserted[0].created_at)).toISOString(),
-                },
-              }
-            }
-          } else if (role) {
-            body = `This needs a ${role.title}, but that desk is not on the floor yet.`
-          }
-        }
-
-        if (!body) {
-          body = reply({
-            roleSlug: String(agent.role),
-            message,
-            company: me.company,
-          })
-        }
-      }
-
-      // After a while, a quiet optional nudge. The reply is already written;
-      // the button opens the brand panel and the owner can ignore it.
-      const brandThinForWriting = !brand || brandEmpty(brand) || !brandComplete(brand)
-      if (brandThinForWriting && (WORK_RE.test(message) || useDraftRuntime || useJobRuntime)) {
-        const nudged = await sql`
-          select 1 from messages m
-          join conversations c on c.id = m.conversation_id
-          where c.user_id = ${me.id} and m.author = 'agent' and m.body like ${'%' + BRAND_NUDGE_TEXT + '%'}
-          limit 1
-        `
-        if (!nudged.length) {
-          const usageRows = await sql`
-            select count(*)::int as total from messages
-            where agent_id = ${agentId} and author = 'you'
-          `
-          const usedBefore = Number(usageRows[0]?.total ?? 0)
-          if (usedBefore >= BRAND_NUDGE_AFTER) {
-            body = `${body}\n\n${BRAND_NUDGE_TEXT}`
-            action = { type: 'brand', label: 'Set up brand' }
-          }
-        }
-      }
-
-      body = stripEmDashes(body)
-
-      await sql`
-        insert into messages (agent_id, conversation_id, author, body)
-        values (${String(agent.id)}, ${conversationId}, 'you', ${message})
-      `
-      await sql`
-        insert into messages (agent_id, conversation_id, author, body)
-        values (${String(agent.id)}, ${conversationId}, 'agent', ${body})
-      `
-      await sql`
-        update conversations
-        set title = case when title = 'New chat' then ${message.slice(0, 60)} else title end,
-            updated_at = now()
-        where id = ${conversationId} and user_id = ${me.id}
-      `
-
-      const words = message.split(/\s+/).filter(Boolean).length
-      const trail: { key: string; label: string; detail?: string }[] = [
-        { key: 'read', label: 'Read your brief', detail: `${words} word${words === 1 ? '' : 's'}` },
-      ]
-      if (usedAi) {
-        trail.push({
-          key: 'model',
-          label: 'Reasoned with the model',
-          detail: aiMs === null ? modelLabel : `${(aiMs / 1000).toFixed(1)} s · ${modelLabel}`,
-        })
-      }
-      if (handoff) {
-        trail.push({ key: 'handoff', label: `Handed to ${handoff.name}`, detail: `${handoff.role} · “${handoff.title}”` })
-      }
-      if (!usedAi) {
-        trail.push({
-          key: 'house',
-          label: 'House reply',
-          detail: note ? 'the model did not answer' : 'no model connected',
-        })
-      }
-      trail.push({ key: 'saved', label: 'Saved to the thread' })
-
-      return ok({
-        body,
-        delegate,
-        note,
-        trail,
-        usedAi,
-        ms: Date.now() - started,
-        conversationId,
-        action,
-        created: made,
-        jobs: jobTools ? await jobTools.list() : [],
-        createdDrafts: draftsMade,
-        drafts: brandId ? await loadDrafts(sql, me.id, brandId) : [],
-      })
+      if (payload.stream === true) return streamChat(payload)
+      return runChat(payload)
     }
 
     case 'video-brief': {

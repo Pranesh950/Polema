@@ -970,6 +970,214 @@
   background: var(--lime);
 }
 
+/* ---------- live run: agent circles, current step, clock ---------- */
+
+.oc__live {
+  margin: 4px 0 2px;
+  max-width: 100%;
+}
+
+.oc__live-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.oc__live-people {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: none;
+  padding: 3px;
+}
+
+.oc__live-person {
+  display: grid;
+  place-items: center;
+}
+
+.oc__live-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+}
+
+.oc__live-orb::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1px solid rgba(25, 21, 18, 0.1);
+}
+
+.oc__live-person.is-active .oc__live-orb {
+  box-shadow: 0 0 0 4px rgba(198, 242, 78, 0.2);
+}
+
+.oc__live-person.is-active .oc__live-orb::before {
+  border-color: rgba(25, 21, 18, 0.18);
+}
+
+.oc__live-avatar {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0;
+  box-shadow: inset 0 0 0 1px rgba(25, 21, 18, 0.06);
+}
+
+.oc__live-person.is-done .oc__live-avatar {
+  filter: saturate(0.55);
+  opacity: 0.82;
+}
+
+.oc__live-orbit {
+  position: absolute;
+  inset: -4px;
+  border-radius: 999px;
+  pointer-events: none;
+  animation: oc-orbit 2.8s linear infinite;
+}
+
+.oc__live-orbit::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  margin-left: -3px;
+  border-radius: 999px;
+  background: var(--lime);
+  box-shadow: 0 0 0 2px var(--cream);
+}
+
+.oc__live-check {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: var(--cream);
+  color: var(--faint);
+}
+
+.oc__live-status {
+  min-width: 0;
+}
+
+.oc__live-step {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink);
+  font-family: var(--ui);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.oc__live-label {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
+.oc__live-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  flex: none;
+  height: 10px;
+}
+
+.oc__live-bars i {
+  display: block;
+  width: 2px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--ink);
+  opacity: 0.45;
+  transform-origin: center bottom;
+  animation: oc-bars 1.1s ease-in-out infinite;
+}
+
+.oc__live-bars i:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.oc__live-bars i:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+.oc__live-time {
+  margin: 1px 0 0;
+  color: var(--muted);
+  font-family: var(--ui);
+  font-size: 11px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.oc__live-steps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  margin: 7px 0 0 46px;
+  padding: 0;
+  list-style: none;
+}
+
+.oc__live-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--faint);
+  font-family: var(--ui);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.oc__live-tick {
+  display: grid;
+  place-items: center;
+  flex: none;
+  color: var(--muted);
+}
+
+@keyframes oc-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes oc-bars {
+  0%,
+  100% {
+    transform: scaleY(0.4);
+    opacity: 0.35;
+  }
+
+  50% {
+    transform: scaleY(1);
+    opacity: 0.85;
+  }
+}
+
 .oc__error {
   margin-top: 20px;
   color: var(--muted);
@@ -1196,6 +1404,8 @@
       .oc__composer,
     .oc__queue-row,
     .oc__queue-act,
+    .oc__live-orbit,
+    .oc__live-bars i,
     .oc__start-action,
   .oc__action,
   .oc__run-chev,
