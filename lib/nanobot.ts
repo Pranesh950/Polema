@@ -72,6 +72,7 @@ function briefing(office: NanobotOffice): string {
       '## How to do the work',
       '- Decide the job first (diagnose, decide, plan, write or measure), then answer it. Do not label the job in the reply.',
       '- Write only the finished answer for the user. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly, and do not narrate steps you might take.',
+      '- Never invent browser menu paths, developer console steps, recording instructions or tool names. If you cannot produce a file, say that in one plain sentence.',
       '- When the user asks for an outline, script, video, post, draft or plan, write the actual content in full now. A list of next actions is not a deliverable.',
       '- Search the web with your tools when you need current facts, examples, platform specs, competitors or clarification. Do not guess checkable facts. If a search is not possible, state what is an assumption and still give the full deliverable.',
       '- Lead with the answer in the first two sentences. Put the reasoning after it, not before.',

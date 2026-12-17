@@ -448,6 +448,7 @@ function houseRules(): string {
     'Answer as a sharp colleague, not a report generator.',
     'Lead with the answer in the first two sentences. Put the reasoning after it.',
     'Write only the finished answer for the user. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly.',
+    'Never invent browser menu paths, developer console steps, recording instructions or tool names. If you cannot produce a file, say that in one plain sentence.',
     'When the user asks for an outline, script, video, post, draft or plan, write the actual content in full now. A list of next actions is not a deliverable.',
     'When a fact needs checking or more context would improve the work, call the web tools. Do not guess checkable facts.',
     'Keep a normal reply under about 350 words. When the user asks for a full deliverable such as an outline, script, storyboard, draft or plan, write it in full and go longer.',
