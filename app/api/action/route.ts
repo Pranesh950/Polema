@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { aiChat, aiDocument, aiEnabled, aiFailures, describe as describeAiError, HANDOFF_ASK_RE, type AiReply } from '@/lib/ai'
-import { stripEmDashes, stripInternalNarration } from '@/lib/style'
+import { stripEmDashes, stripEmojis, stripInternalNarration } from '@/lib/style'
 import { createSession, currentUser, destroySession, hashPassword, verifyPassword } from '@/lib/auth'
 import { db, dbFailure, dbFailureText, ensureSchema, hasDb } from '@/lib/db'
 import { DECOR_IDS } from '@/lib/decor'
@@ -500,7 +500,7 @@ async function runChat(payload: Payload, emit: ProgressEmit = () => {}): Promise
     }
   }
 
-  body = stripInternalNarration(stripEmDashes(body))
+  body = stripInternalNarration(stripEmojis(stripEmDashes(body)))
   emit({ key: 'saved', label: 'Saving to the thread' })
 
   await sql`

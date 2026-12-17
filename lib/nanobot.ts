@@ -9,7 +9,7 @@
 
 import { profileLines, type OfficeProfile } from './profile'
 import { skillPrompt, type Skill } from './skills'
-import { NO_EM_DASH_RULE, stripEmDashes, stripInternalNarration } from './style'
+import { NO_EM_DASH_RULE, NO_EMOJI_RULE, stripEmDashes, stripEmojis, stripInternalNarration } from './style'
 
 const CHAT_ID_RE = /^[A-Za-z0-9_:-]{1,64}$/
 const READY_TIMEOUT_MS = 15_000
@@ -71,7 +71,7 @@ function briefing(office: NanobotOffice): string {
     [
       '## How to do the work',
       '- Decide the job first (diagnose, decide, plan, write or measure), then answer it. Do not label the job in the reply.',
-      '- Write only the finished answer for the user. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly, and do not narrate steps you might take.',
+      '- Write only the finished answer for the user. Answer only what the user asked for. No preamble, no restating the question, no summary of your steps and no extra sections they did not ask for. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly, and do not narrate steps you might take.',
       '- Never invent browser menu paths, developer console steps, recording instructions or tool names. If you cannot produce a file, say that in one plain sentence.',
       '- When the user asks for an outline, script, video, post, draft or plan, write the actual content in full now. A list of next actions is not a deliverable.',
       '- Search the web with your tools when you need current facts, examples, platform specs, competitors or clarification. Do not guess checkable facts. If a search is not possible, state what is an assumption and still give the full deliverable.',
@@ -82,6 +82,7 @@ function briefing(office: NanobotOffice): string {
       '- Use a proven shape: a plan is goal → three bets → week-by-week table → metric → budget split; messaging is "For X who Y, we Z, unlike A" plus proof; a paid test is hypothesis, audience, creative, budget and kill criteria.',
       '- Show the arithmetic for any forecast with the real base rates ("120 installs × 3.1% = about 4 paying"). Never apply a percentage to the wrong base, and never bend the math to hit the goal. State the real number.',
       `- ${NO_EM_DASH_RULE}`,
+      `- ${NO_EMOJI_RULE}`,
       '- Separate what the data shows from what you suspect. Label a guess as "Hypothesis:" and name the measurement that would confirm or kill it. Never state a guessed cause as the finding.',
       '- Do not spend before the measurement exists. If the first step is an audit, the budget line waits for its result.',
       '- End with "Next 7 days": at most three concrete actions. Ask one question only if a missing fact changes the answer.',
@@ -127,7 +128,7 @@ function cleanReply(raw: string): string {
       if (!text) return true
       return !HOUSEKEEPING.some((pattern) => pattern.test(text))
     })
-  return stripInternalNarration(stripEmDashes(kept.join('\n').replace(/\n{3,}/g, '\n\n').trim()))
+  return stripInternalNarration(stripEmojis(stripEmDashes(kept.join('\n').replace(/\n{3,}/g, '\n\n').trim())))
 }
 
 /**

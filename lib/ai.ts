@@ -8,7 +8,7 @@ import { brandPrompt, type BrandProfile } from './brand'
 import { channelLabel, type CreatedDraft, type DraftToolkit } from './drafts'
 import { cadenceWords, parseTime, zonedWords, type CreatedJob, type JobRecord, type JobToolkit } from './jobs'
 import { selectSkillsForTask, skillPrompt } from './skills'
-import { NO_EM_DASH_RULE, stripEmDashes } from './style'
+import { NO_EM_DASH_RULE, NO_EMOJI_RULE, stripEmDashes, stripEmojis } from './style'
 import { suggestedRole } from './knowledge'
 
 type Person = {
@@ -447,13 +447,14 @@ function houseRules(): string {
     'Never leave bracketed placeholders such as [First name] or [Insert your link] in copy. Write a real greeting such as "Hi there," and a call to action without a URL, then ask for the missing link in one line after the draft.',
     'Answer as a sharp colleague, not a report generator.',
     'Lead with the answer in the first two sentences. Put the reasoning after it.',
-    'Write only the finished answer for the user. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly.',
+    'Write only the finished answer for the user. Answer only what the user asked for. No preamble, no restating the question, no summary of your steps and no extra sections they did not ask for. Never include your plan, reasoning, TODO list, tool names, function parameters, or lines like "Save this as a draft", "Create a job for..." or "Review the draft with you". Do the work directly.',
     'Never invent browser menu paths, developer console steps, recording instructions or tool names. If you cannot produce a file, say that in one plain sentence.',
     'When the user asks for an outline, script, video, post, draft or plan, write the actual content in full now. A list of next actions is not a deliverable.',
     'When a fact needs checking or more context would improve the work, call the web tools. Do not guess checkable facts.',
     'Keep a normal reply under about 350 words. When the user asks for a full deliverable such as an outline, script, storyboard, draft or plan, write it in full and go longer.',
     'Plain markdown, short paragraphs, no top-level heading for a normal chat reply.',
     NO_EM_DASH_RULE,
+    NO_EMOJI_RULE,
     'Be specific to the company, the audience and the conversation. Do not explain basic marketing vocabulary.',
     'Never invent numbers, customers, benchmarks, competitors or platform data. If a number is missing, write "Assumption: …", pick a sensible value and do the arithmetic with it.',
     'Show the arithmetic for any forecast and use each rate on its own base (install-to-paid is not trial-to-paid). If the numbers do not reach the goal, say so.',
@@ -502,6 +503,7 @@ function buildAgent(
           'Start with a single markdown H1 title, then 350–650 words of concrete sections, checklists or tables.',
           'Make it useful without asking follow-up questions. Put missing facts in an explicit "Open questions" or "Missing data" line instead of inventing them.',
           NO_EM_DASH_RULE,
+          NO_EMOJI_RULE,
           'Do not wrap the document in code fences.',
         ].join('\n')
       : ['- ', houseRules(), 'Keep a normal reply under roughly 220 words unless the user asks for more.'].join('\n'),
@@ -546,14 +548,14 @@ function parseDocument(raw: string, fallbackTitle: string): { title: string; bod
   const lines = clean.split('\n')
   const heading = lines.findIndex((line) => /^#\s+\S/.test(line))
   if (heading >= 0) {
-    const title = stripEmDashes(lines[heading].replace(/^#\s+/, '').trim().slice(0, 100))
-    const body = stripEmDashes(lines.slice(heading + 1).join('\n').trim().slice(0, MAX_REPLY_CHARS))
+    const title = stripEmojis(stripEmDashes(lines[heading].replace(/^#\s+/, '').trim().slice(0, 100)))
+    const body = stripEmojis(stripEmDashes(lines.slice(heading + 1).join('\n').trim().slice(0, MAX_REPLY_CHARS)))
     if (title && body) return { title, body }
   }
 
   return {
-    title: stripEmDashes(fallbackTitle.slice(0, 100)),
-    body: stripEmDashes(clean.slice(0, MAX_REPLY_CHARS)),
+    title: stripEmojis(stripEmDashes(fallbackTitle.slice(0, 100))),
+    body: stripEmojis(stripEmDashes(clean.slice(0, MAX_REPLY_CHARS))),
   }
 }
 
@@ -914,7 +916,7 @@ async function cmoReply(
         : 'Done.'
 
   return {
-    body: stripEmDashes(body || fallback),
+    body: stripEmojis(stripEmDashes(body || fallback)),
     delegation: handed,
     createdJobs: createdJobs.length ? createdJobs : undefined,
     createdDrafts: createdDrafts.length ? createdDrafts : undefined,
@@ -1038,6 +1040,6 @@ export async function aiChat(input: {
     )
 
     const body = asText(result.finalOutput)
-    return body ? { body: stripEmDashes(body), delegation: null } : null
+    return body ? { body: stripEmojis(stripEmDashes(body)), delegation: null } : null
   }, input.budget ?? 80_000)
 }
